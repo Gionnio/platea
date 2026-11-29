@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.showApi
@@ -62,6 +63,8 @@ data class PlateaSeriesState(
     /** Episode whose audio and subtitles panel is open. */
     val tracksItem: BaseItem? = null,
     val tracksChosen: ChosenStreams? = null,
+    /** Collections that contain the series. */
+    val collections: List<BaseItem> = emptyList(),
 )
 
 /** Series page: series, seasons, the episode to resume, the episodes of one season, theme song. */
@@ -106,6 +109,7 @@ class PlateaSeriesViewModel
 
         /** First load, and again when coming back from the player (progress and watched marks change). */
         fun load(firstTime: Boolean = false) {
+            if (firstTime) viewModelScope.launch(PlateaDispatchers.IO) { api.itemCollections(seriesId).let { c -> _state.update { it.copy(collections = c) } } }
             viewModelScope.launch(PlateaDispatchers.IO) {
                 runCatching {
                     val seriesDeferred = async { BaseItem(api.libraryApi.getItem(seriesId).content) }
@@ -188,6 +192,8 @@ class PlateaSeriesViewModel
             _state.update { it.copy(selectedSeason = index, episodes = null) }
             loadEpisodes(season, keep = false)
         }
+
+        fun openCollection(collection: BaseItem) = navigationManager.navigateTo(Destination.MediaItem(collection.id, BaseItemKind.BOX_SET))
 
         private fun loadEpisodes(
             season: SeasonUi,

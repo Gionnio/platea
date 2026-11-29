@@ -56,6 +56,11 @@ class PlateaDetailsViewModel
 
         fun backdrop(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 1920)
 
+        /** Card picture of a collection: its backdrop, or its poster when it has none. */
+        fun collectionImage(item: BaseItem) =
+            imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 480)
+                ?: imageUrlService.getOwnImageUrl(item, ImageType.PRIMARY, maxWidth = 480)
+
         fun logo(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.LOGO)
 
         fun meta(item: BaseItem): List<String> =

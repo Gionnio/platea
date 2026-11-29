@@ -222,23 +222,43 @@ fun PlateaMovieDetails(
             TechSheet(chosen, prediction, details, Modifier.padding(top = 6.dp))
         }
 
-        // Cast
-        if (state.people.isNotEmpty()) {
-            Column(Modifier.align(Alignment.BottomStart).padding(bottom = 22.dp)) {
-                Text(
-                    stringResource(R.string.platea_cast),
-                    style = PlateaType.RowTitle.copy(fontSize = PlateaType.RowTitle.fontSize * 0.93f),
-                    color = PlateaColors.Text,
-                    modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, bottom = 9.dp),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = PlateaDimens.SafeHorizontal),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    items(state.people.distinctBy { it.id }.take(20), key = { it.id }) { person ->
-                        PersonCard(person, Modifier.restoreFocus(memory, "person:${person.id}")) {
-                            memory.remember("person:${person.id}")
-                            viewModel.navigateTo(Destination.MediaItem(person.id, BaseItemKind.PERSON))
+        // Collections the movie belongs to, then the cast, on the same bottom row
+        val collections = state.collections.take(3)
+        if (collections.isNotEmpty() || state.people.isNotEmpty()) {
+            Row(Modifier.align(Alignment.BottomStart).padding(bottom = 22.dp)) {
+                val sectionTitle = PlateaType.RowTitle.copy(fontSize = PlateaType.RowTitle.fontSize * 0.93f)
+                if (collections.isNotEmpty()) {
+                    Column(Modifier.padding(start = PlateaDimens.SafeHorizontal, end = 30.dp)) {
+                        Text(stringResource(R.string.platea_part_of), style = sectionTitle, color = PlateaColors.Text, modifier = Modifier.padding(bottom = 9.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            collections.forEach { c ->
+                                CollectionCard(c, details.collectionImage(c), Modifier.restoreFocus(memory, "collection:${c.id}")) {
+                                    memory.remember("collection:${c.id}")
+                                    viewModel.navigateTo(Destination.MediaItem(c.id, BaseItemKind.BOX_SET))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.people.isNotEmpty()) {
+                    val start = if (collections.isEmpty()) PlateaDimens.SafeHorizontal else 0.dp
+                    Column {
+                        Text(
+                            stringResource(R.string.platea_cast),
+                            style = sectionTitle,
+                            color = PlateaColors.Text,
+                            modifier = Modifier.padding(start = start, bottom = 9.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(start = start, end = PlateaDimens.SafeHorizontal),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            items(state.people.distinctBy { it.id }.take(20), key = { it.id }) { person ->
+                                PersonCard(person, Modifier.restoreFocus(memory, "person:${person.id}")) {
+                                    memory.remember("person:${person.id}")
+                                    viewModel.navigateTo(Destination.MediaItem(person.id, BaseItemKind.PERSON))
+                                }
+                            }
                         }
                     }
                 }

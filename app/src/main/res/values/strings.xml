@@ -408,4 +408,7 @@ g
     <string name="photo_albums">Photo albums</string>
     <string name="login_credentials_expired">Credentials expired, please login in again</string>
     <string name="login_not_authorized">You are not authorized to access the server at this time</string>
+    <string name="platea_part_of">Part of</string>
+    <string name="platea_collection">Collection</string>
+    <string name="platea_collection_named">Collection: %1$s</string>
 </resources>

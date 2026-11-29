@@ -295,6 +295,13 @@ private fun Hero(
                     WatchedToggle(next.played, stringResource(R.string.platea_watched)) { viewModel.setEpisodeWatched(next, it) }
                 }
             }
+            // The collection the series belongs to (the page has no room for a row of cards)
+            state.collections.firstOrNull()?.let { c ->
+                HeroButton(stringResource(R.string.platea_collection_named, c.collectionTitle()), primary = false, modifier = Modifier.restoreFocus(memory, "collection")) {
+                    memory.remember("collection")
+                    viewModel.openCollection(c)
+                }
+            }
         }
     }
 }

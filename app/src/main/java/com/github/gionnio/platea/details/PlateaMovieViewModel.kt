@@ -40,10 +40,12 @@ data class PlateaMovieState(
     val chosen: ChosenStreams? = null,
     val trailers: List<Trailer> = emptyList(),
     val people: List<Person> = emptyList(),
+    /** Collections that contain the movie (sagas). */
+    val collections: List<BaseItem> = emptyList(),
 )
 
 /**
- * Movie page: the movie, the tracks Platea will play, trailers and cast. Only what the page shows
+ * Movie page: the movie, the tracks Platea will play, trailers, cast and the collections it belongs to. Only what the page shows
  * (Wholphin's MovieViewModel also fetched similar titles, Seerr suggestions, extras and delete rights).
  */
 @HiltViewModel(assistedFactory = PlateaMovieViewModel.Factory::class)
@@ -85,6 +87,7 @@ class PlateaMovieViewModel
                         // Cast from the data the movie already carries: no request per person
                         _state.update { it.copy(people = movie.data.people.orEmpty().map { p -> Person.fromDto(context, p, api) }) }
                         // Only trailers stored on the server: online ones would open another app
+                        launch { api.itemCollections(movieId).let { c -> _state.update { it.copy(collections = c) } } }
                         launch { runCatching { trailerService.getLocalTrailers(movie) }.onSuccess { local -> _state.update { it.copy(trailers = local) } } }
                     }
                 }.onFailure { e ->
