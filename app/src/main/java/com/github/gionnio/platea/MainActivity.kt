@@ -1,5 +1,6 @@
 package com.github.gionnio.platea
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -72,6 +73,11 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
+
+private const val PLATEA_HOME = "io.github.gionnio.plateahome"
+
+/** Key codes from here on are the TV maker's own (TCL: 4001 guide, 4062 Netflix). */
+private const val FIRST_VENDOR_KEY = 1000
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -243,7 +249,33 @@ class MainActivity : AppCompatActivity() {
             return true
         } else {
             screensaverService.pulse()
-            return super.dispatchKeyEvent(event)
+            return super.dispatchKeyEvent(event) || handOverLauncherKey(event)
+        }
+    }
+
+    /**
+     * Some remote buttons (the gear, the guide, the app buttons) are for the launcher, but on some TVs they reach the
+     * app in front. Platea has no use for them: hand them to Platea Home, if it's there, which knows what they open.
+     */
+    private fun handOverLauncherKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val forLauncher =
+            code == KeyEvent.KEYCODE_NOTIFICATION ||
+                code in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16 ||
+                code >= FIRST_VENDOR_KEY
+        if (!forLauncher || event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
+        val intent =
+            Intent()
+                .setClassName(PLATEA_HOME, "$PLATEA_HOME.KeyActivity")
+                .putExtra("key", code)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
     }
 
