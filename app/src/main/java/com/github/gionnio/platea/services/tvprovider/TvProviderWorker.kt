@@ -89,12 +89,13 @@ class TvProviderWorker
                         prefs.homePagePreferences.maxDaysNextUp,
                     )
                 val potentialItemsToAddIds = potentialItemsToAdd.map { it.id.toString() }
-                // A profile behind a PIN keeps its titles to itself
+                // A profile behind a PIN keeps its titles to itself. Without automatic sign-in they could not be opened.
                 val hidden =
-                    serverRepository.current.value
-                        ?.user
-                        ?.isProtected == true
-                ResumeList.save(context, if (hidden) emptyList() else potentialItemsToAdd)
+                    !prefs.signInAutomatically ||
+                        serverRepository.current.value
+                            ?.user
+                            ?.isProtected == true
+                ResumeList.save(context, userId.toString(), if (hidden) emptyList() else potentialItemsToAdd)
 
                 Timber.v("potentialItemsToAddIds=%s", potentialItemsToAddIds)
                 val currentItems = getCurrentTvChannelNextUp()

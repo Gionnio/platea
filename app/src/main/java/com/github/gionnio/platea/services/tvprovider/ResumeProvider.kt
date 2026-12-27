@@ -83,6 +83,8 @@ class ResumeProvider : ContentProvider() {
 
 /**
  * The list behind [ResumeProvider]
+ *
+ * It belongs to one profile at a time: with another one, or none, it starts again from empty.
  */
 object ResumeList {
     private const val MAX = 4
@@ -97,12 +99,31 @@ object ResumeList {
 
     private fun prefs(context: Context) = context.getSharedPreferences("resume_list", Context.MODE_PRIVATE)
 
+    /**
+     * Whose titles may be listed: a user's ID, or null for nobody (signed out, or behind a PIN). A change empties the list.
+     */
+    @Synchronized
+    fun setOwner(
+        context: Context,
+        userId: String?,
+    ) {
+        if (prefs(context).getString("owner", null) == userId.orEmpty()) return
+        prefs(context).edit { putString("owner", userId.orEmpty()) }
+        write(context, emptyList())
+    }
+
+    /**
+     * Saves the titles of a user, unless the list has gone to another one in the meantime
+     */
+    @Synchronized
     fun save(
         context: Context,
+        userId: String,
         items: List<BaseItem>,
-    ) = write(context, items.mapNotNull(::entry).take(MAX))
-
-    fun clear(context: Context) = write(context, emptyList())
+    ) {
+        if (prefs(context).getString("owner", userId) != userId) return
+        write(context, items.mapNotNull(::entry).take(MAX))
+    }
 
     fun entry(item: BaseItem): Entry? {
         val title = item.title?.takeIf { it.isNotBlank() } ?: return null

@@ -44,7 +44,13 @@ class TvProviderSchedulerService
                 context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
         init {
+            var signedIn = false
             serverRepository.current.collectLatestIn(activity.lifecycleScope) { user ->
+                // At start nobody is signed in yet: the list waits for the profile, it doesn't change hands
+                if (user != null || signedIn) {
+                    signedIn = user != null
+                    ResumeList.setOwner(context, user?.user?.takeIf { !it.isProtected }?.id?.toString())
+                }
                 workManager.cancelUniqueWork(TvProviderWorker.WORK_NAME)
                 if (supportsTvProvider) {
                     if (user != null) {

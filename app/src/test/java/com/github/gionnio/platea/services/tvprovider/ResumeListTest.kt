@@ -54,11 +54,36 @@ class ResumeListTest {
     }
 
     @Test
-    fun `what is saved is read back, and cleared`() {
+    fun `what is saved is read back`() {
         val items = List(6) { item(BaseItemKind.MOVIE, "Film $it") }
-        ResumeList.save(context, items)
-        assertEquals(listOf("Film 0", "Film 1", "Film 2", "Film 3"), ResumeList.read(context).map { it.title })
-        ResumeList.clear(context)
-        assertEquals(emptyList<ResumeList.Entry>(), ResumeList.read(context))
+        ResumeList.save(context, "anna", items)
+        assertEquals(listOf("Film 0", "Film 1", "Film 2", "Film 3"), titles())
     }
+
+    @Test
+    fun `another profile, or none, does not find the titles of the one before`() {
+        ResumeList.setOwner(context, "anna")
+        ResumeList.save(context, "anna", listOf(item(BaseItemKind.MOVIE, "Film")))
+        ResumeList.setOwner(context, "anna")
+        assertEquals(listOf("Film"), titles())
+        ResumeList.setOwner(context, "bruno")
+        assertEquals(emptyList<String>(), titles())
+        ResumeList.save(context, "bruno", listOf(item(BaseItemKind.MOVIE, "Other film")))
+        ResumeList.setOwner(context, null)
+        assertEquals(emptyList<String>(), titles())
+    }
+
+    @Test
+    fun `a refresh that ends late does not write over the new profile`() {
+        ResumeList.setOwner(context, "anna")
+        ResumeList.setOwner(context, "bruno")
+        ResumeList.save(context, "bruno", listOf(item(BaseItemKind.MOVIE, "Film")))
+        ResumeList.save(context, "anna", listOf(item(BaseItemKind.MOVIE, "Too late")))
+        assertEquals(listOf("Film"), titles())
+        ResumeList.setOwner(context, null)
+        ResumeList.save(context, "bruno", listOf(item(BaseItemKind.MOVIE, "Too late")))
+        assertEquals(emptyList<String>(), titles())
+    }
+
+    private fun titles() = ResumeList.read(context).map { it.title }
 }
