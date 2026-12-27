@@ -78,6 +78,13 @@
                 tools:node="remove" />
         </provider>
 
+        <!-- What to go on watching, for Platea Home; it answers no other app (ResumeProvider.kt) -->
+        <provider
+            android:name=".services.tvprovider.ResumeProvider"
+            android:authorities="${applicationId}.resume"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <receiver
             android:name=".update.UpdateReceiver"
             android:exported="false">

@@ -79,7 +79,13 @@ class IntentService
                     }
 
                     "com.github.gionnio.platea.PLAYBACK", "play" -> {
-                        val position = intent.getLongParam("position")?.coerceAtLeast(0)
+                        val position =
+                            if (intent.getBooleanExtra(INTENT_RESUME, false)) {
+                                // Where the server says it was left, on this TV or elsewhere
+                                item.resumeMs
+                            } else {
+                                intent.getLongParam("position")?.coerceAtLeast(0)
+                            }
                         val shuffle = intent.getBooleanExtra("shuffle", false)
 
                         val playbackDestination =
@@ -195,6 +201,7 @@ class IntentService
             const val INTENT_SEASON_ID = "seaId"
             const val INTENT_SERVER_ID = "serverId"
             const val INTENT_USER_ID = "userId"
+            const val INTENT_RESUME = "resume"
         }
     }
 
