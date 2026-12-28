@@ -91,6 +91,8 @@ class PlateaProfileBuilder : ProfileBuilder {
                     protocol = MediaStreamProtocol.HLS
                     videoCodec("hevc", "h264")
                     audioCodec("eac3", "ac3", "aac")
+                    // Without a limit the server may convert 5.1 audio at a bitrate meant for stereo
+                    maxAudioChannels = MAX_AUDIO_CHANNELS.toString()
                     copyTimestamps = false
                     enableSubtitlesInManifest = true
                 }
@@ -122,7 +124,7 @@ class PlateaProfileBuilder : ProfileBuilder {
                 codecProfile {
                     type = CodecType.VIDEO_AUDIO
                     conditions {
-                        ProfileConditionValue.AUDIO_CHANNELS lowerThanOrEquals 8
+                        ProfileConditionValue.AUDIO_CHANNELS lowerThanOrEquals MAX_AUDIO_CHANNELS
                     }
                 }
 
@@ -180,6 +182,7 @@ class PlateaProfileBuilder : ProfileBuilder {
 
     companion object {
         private const val TAG = "Platea"
+        private const val MAX_AUDIO_CHANNELS = 8
 
         // Jellyfin VideoRangeType names (server 12.2, /api-docs/openapi.json)
         const val SDR = "SDR"

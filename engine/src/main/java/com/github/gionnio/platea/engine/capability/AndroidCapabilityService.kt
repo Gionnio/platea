@@ -98,12 +98,12 @@ class AndroidCapabilityService(
 
         var maxWidth = 0
         var maxHeight = 0
-        decoders.forEach { info ->
-            if (info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) }) {
-                runCatching { info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC).videoCapabilities }.getOrNull()?.let {
-                    maxWidth = maxOf(maxWidth, it.supportedWidths.upper)
-                    maxHeight = maxOf(maxHeight, it.supportedHeights.upper)
-                }
+        // Software decoders often advertise more than the hardware one can play: they count only when alone
+        val hevcDecoders = decoders.filter { info -> info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) } }
+        hevcDecoders.filterNot { it.isSoftwareOnly }.ifEmpty { hevcDecoders }.forEach { info ->
+            runCatching { info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC).videoCapabilities }.getOrNull()?.let {
+                maxWidth = maxOf(maxWidth, it.supportedWidths.upper)
+                maxHeight = maxOf(maxHeight, it.supportedHeights.upper)
             }
         }
 

@@ -125,7 +125,8 @@ class MediaCodecCapabilitiesTest(
             CodecProfileLevel.HEVCMainTierLevel62 to 186,
         )
 
-    fun supportsAV1(): Boolean = hasCodecForMime(MimeTypes.VIDEO_AV1)
+    /** The platform's software AV1 decoder is too slow on most TV boxes. */
+    fun supportsAV1(): Boolean = hasCodecForMime(MimeTypes.VIDEO_AV1, hardwareOnly = true)
 
     fun supportsAV1Main10(): Boolean =
         hasDecoder(
@@ -304,9 +305,13 @@ class MediaCodecCapabilitiesTest(
         return false
     }
 
-    private fun hasCodecForMime(mime: String): Boolean {
+    private fun hasCodecForMime(
+        mime: String,
+        hardwareOnly: Boolean = false,
+    ): Boolean {
         for (info in mediaCodecList.codecInfos) {
             if (info.isEncoder) continue
+            if (hardwareOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !info.isHardwareAccelerated) continue
 
             if (info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) {
                 Timber.i("found codec %s for mime %s", info.name, mime)
@@ -337,12 +342,24 @@ class MediaCodecCapabilitiesTest(
         return false
     }
 
+    /** Software decoders often advertise more than the hardware one can play: they count only when alone. */
     fun getMaxResolution(mime: String): Size {
+        val hardware = getMaxResolution(mime, skipSoftware = true)
+        val size = if (hardware.width > 0 && hardware.height > 0) hardware else getMaxResolution(mime, skipSoftware = false)
+        Timber.d("Computed max resolution for %s: %s", mime, size)
+        return size
+    }
+
+    private fun getMaxResolution(
+        mime: String,
+        skipSoftware: Boolean,
+    ): Size {
         var maxWidth = 0
         var maxHeight = 0
 
         for (info in mediaCodecList.codecInfos) {
             if (info.isEncoder) continue
+            if (skipSoftware && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isSoftwareOnly) continue
 
             try {
                 val capabilities = info.getCapabilitiesForType(mime)
@@ -356,8 +373,6 @@ class MediaCodecCapabilitiesTest(
                 // Decoder not supported - ignore
             }
         }
-
-        Timber.d("Computed max resolution for %s: %dx%d", mime, maxWidth, maxHeight)
 
         return Size(maxWidth, maxHeight)
     }

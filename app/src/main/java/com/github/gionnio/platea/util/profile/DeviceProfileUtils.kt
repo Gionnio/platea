@@ -129,6 +129,8 @@ fun createDeviceProfile(
 
             audioCodec(Codec.Audio.AC3)
 
+            // Without a limit the server may convert 5.1 audio at a bitrate meant for stereo
+            maxAudioChannels = (if (downMixAudio) 2 else 8).toString()
             copyTimestamps = false
             enableSubtitlesInManifest = true
         }
@@ -145,6 +147,8 @@ fun createDeviceProfile(
 
             audioCodec(*allowedAudioCodecs)
 
+            // Without a limit the server may convert 5.1 audio at a bitrate meant for stereo
+            maxAudioChannels = (if (downMixAudio) 2 else 8).toString()
             copyTimestamps = false
             enableSubtitlesInManifest = true
         }
