@@ -195,6 +195,14 @@ enum DisplayToggle{
   COMMUNITY_RATING = 2;
 }
 
+// Platea: order a library opens with
+enum PlateaLibraryOrder {
+  LIBRARY_BY_TITLE = 0;
+  LIBRARY_BY_ADDED = 1;
+  LIBRARY_BY_YEAR = 2;
+  LIBRARY_BY_RATING = 3;
+}
+
 message InterfacePreferences {
   ThemeSongVolume play_theme_songs = 1;
   bool remember_selected_tab = 2;
@@ -218,6 +226,7 @@ message InterfacePreferences {
   bool platea_no_home_cache = 902;
   bool platea_no_auto_update = 903;
   reserved 904; // platea_update_from_nas, removed: updates only come from GitHub
+  PlateaLibraryOrder platea_library_order = 905;
 }
 
 message AdvancedPreferences {

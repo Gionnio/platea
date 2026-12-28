@@ -1,6 +1,7 @@
 package com.github.gionnio.platea.library
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,8 @@ import com.github.gionnio.platea.R
 import com.github.gionnio.platea.data.ServerRepository
 import com.github.gionnio.platea.data.model.BaseItem
 import com.github.gionnio.platea.home.NavLibrary
+import com.github.gionnio.platea.preferences.AppPreferences
+import com.github.gionnio.platea.preferences.PlateaLibraryOrder
 import com.github.gionnio.platea.services.ImageUrlService
 import com.github.gionnio.platea.services.NavigationManager
 import com.github.gionnio.platea.services.WatchedService
@@ -21,10 +24,13 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
@@ -57,10 +63,21 @@ enum class LibrarySort(
     val by: ItemSortBy,
     val order: SortOrder,
 ) {
-    ADDED(R.string.platea_sort_added, ItemSortBy.DATE_CREATED, SortOrder.DESCENDING),
     TITLE(R.string.platea_sort_title, ItemSortBy.SORT_NAME, SortOrder.ASCENDING),
+    ADDED(R.string.platea_sort_added, ItemSortBy.DATE_CREATED, SortOrder.DESCENDING),
     YEAR(R.string.platea_sort_year, ItemSortBy.PRODUCTION_YEAR, SortOrder.DESCENDING),
     RATING(R.string.platea_sort_rating, ItemSortBy.COMMUNITY_RATING, SortOrder.DESCENDING),
+    ;
+
+    companion object {
+        fun of(order: PlateaLibraryOrder): LibrarySort =
+            when (order) {
+                PlateaLibraryOrder.LIBRARY_BY_ADDED -> ADDED
+                PlateaLibraryOrder.LIBRARY_BY_YEAR -> YEAR
+                PlateaLibraryOrder.LIBRARY_BY_RATING -> RATING
+                else -> TITLE
+            }
+    }
 }
 
 /** A genre and how many titles of the library have it (null when the server does not say). */
@@ -74,7 +91,7 @@ data class PlateaLibraryState(
     val libraries: List<NavLibrary> = emptyList(),
     val userInitial: String = "",
     val filter: LibraryFilter = LibraryFilter.ALL,
-    val sort: LibrarySort = LibrarySort.ADDED,
+    val sort: LibrarySort = LibrarySort.TITLE,
     val genre: String? = null,
     val genres: List<GenreUi> = emptyList(),
     val items: List<BaseItem> = emptyList(),
@@ -99,6 +116,7 @@ class PlateaLibraryViewModel
         private val plateaLibraries: com.github.gionnio.platea.PlateaLibraries,
         private val imageUrlService: ImageUrlService,
         private val watchedService: WatchedService,
+        private val preferences: DataStore<AppPreferences>,
         val navigationManager: NavigationManager,
         @Assisted val libraryId: UUID,
         @Assisted val collectionType: CollectionType?,
@@ -157,7 +175,12 @@ class PlateaLibraryViewModel
                     _state.update { it.copy(genres = genres) }
                 }.onFailure { Timber.w(it, "Genres") }
             }
-            reload()
+            viewModelScope.launch {
+                // The order chosen in the settings, then the button in the page changes it for this visit
+                val order = runCatching { preferences.data.first().interfacePreferences.plateaLibraryOrder }.getOrDefault(PlateaLibraryOrder.LIBRARY_BY_TITLE)
+                _state.update { it.copy(sort = LibrarySort.of(order)) }
+                reload()
+            }
             // Reload when the server has recorded where playback stopped
             viewModelScope.launch { com.github.gionnio.platea.PlaybackEvents.stopped.drop(1).collect { refreshVisible() } }
         }
@@ -184,7 +207,7 @@ class PlateaLibraryViewModel
         fun onVisible(lastIndex: Int) {
             val s = _state.value
             val total = s.total ?: return
-            if (!s.loading && s.sort != LibrarySort.TITLE && s.items.size < total && lastIndex >= s.items.size - PAGE / 3) loadPage(s.items.size)
+            if (!s.loading && pageJob?.isActive != true && s.items.size < total && lastIndex >= s.items.size - PAGE / 3) loadPage(s.items.size)
         }
 
         /** Back from a details page or the player: watched marks and progress may have changed. */
@@ -194,7 +217,10 @@ class PlateaLibraryViewModel
             pageJob =
                 viewModelScope.launch(PlateaDispatchers.IO) {
                     runCatching { fetch(0, count) }
-                        .onSuccess { (items, total) -> _state.update { it.copy(items = items, total = total) } }
+                        .onSuccess { (items, total) ->
+                            _state.update { it.copy(items = items, total = total, loading = false, error = null) }
+                            loadRestByTitle()
+                        }
                 }
         }
 
@@ -295,25 +321,33 @@ class PlateaLibraryViewModel
                 viewModelScope.launch(PlateaDispatchers.IO) {
                     runCatching { fetch(start, PAGE) }
                         .onSuccess { (items, total) ->
+                            currentCoroutineContext().ensureActive()
                             _state.update { it.copy(items = (if (start == 0) items else it.items + items).distinctBy { item -> item.id }, total = total, loading = false, error = null) }
-                            // By title: the whole list, so the letters at the side reach every title
-                            if (_state.value.sort == LibrarySort.TITLE && !isFolders && _state.value.items.size < total) loadRest()
+                            loadRestByTitle()
                         }.onFailure { e ->
+                            // Another filter or order was chosen meanwhile: its own load is on the way
+                            currentCoroutineContext().ensureActive()
                             Timber.w(e, "Library page %d", start)
                             _state.update { s -> s.copy(loading = false, error = if (s.items.isEmpty()) e.localizedMessage ?: e.javaClass.simpleName else null) }
                         }
                 }
         }
 
-        private fun loadRest() {
-            val from = _state.value.items.size
-            val total = _state.value.total ?: return
-            pageJob =
-                viewModelScope.launch(PlateaDispatchers.IO) {
-                    runCatching { fetch(from, total - from) }
-                        .onSuccess { (items, _) -> _state.update { it.copy(items = (it.items + items).distinctBy { item -> item.id }) } }
-                        .onFailure { Timber.w(it, "Rest of the library") }
-                }
+        /** By title the whole list is needed, so the letters at the side reach every title: a block at a time. */
+        private suspend fun loadRestByTitle() {
+            val s = _state.value
+            val total = s.total ?: return
+            if (s.sort != LibrarySort.TITLE || isFolders) return
+            for (start in s.items.size until total step REST) {
+                val items =
+                    runCatching { fetch(start, REST).first }.getOrElse {
+                        // Scrolling down asks again (onVisible)
+                        Timber.w(it, "Library from %d", start)
+                        return
+                    }
+                currentCoroutineContext().ensureActive()
+                _state.update { it.copy(items = (it.items + items).distinctBy { item -> item.id }) }
+            }
         }
 
         private suspend fun fetch(
@@ -399,6 +433,7 @@ class PlateaLibraryViewModel
 
         companion object {
             private const val PAGE = 120
+            private const val REST = 500
         }
     }
 

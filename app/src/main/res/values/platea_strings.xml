@@ -100,6 +100,13 @@
     <string name="platea_filter_all">All</string>
     <string name="platea_filter_unwatched">Unwatched</string>
     <string name="platea_filter_in_progress">In progress</string>
+    <string name="platea_library_order">Movies and series sorted by</string>
+    <string-array name="platea_library_orders">
+        <item>@string/platea_sort_title</item>
+        <item>@string/platea_sort_added</item>
+        <item>@string/platea_sort_year</item>
+        <item>@string/platea_sort_rating</item>
+    </string-array>
     <string name="platea_sort_added">Recently added</string>
     <string name="platea_sort_title">Title</string>
     <string name="platea_sort_year">Year</string>

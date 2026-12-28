@@ -214,7 +214,7 @@ private val MAIN: List<Pair<Int, List<Entry>>> =
         R.string.platea_settings_episodes to
             prefs(AppPreference.AutoPlayNextUp, AppPreference.AutoPlayNextDelay, AppPreference.SkipIntros, AppPreference.SkipOutros),
         R.string.platea_settings_interface to
-            prefs(PlateaPreferences.HomeCache, AppPreference.PlayThemeMusic, AppPreference.SignInAuto),
+            prefs(PlateaPreferences.LibraryOrder, PlateaPreferences.HomeCache, AppPreference.PlayThemeMusic, AppPreference.SignInAuto),
         R.string.platea_updates_section to prefs(PlateaPreferences.AutoUpdate) + Entry.UpdateCheck,
     )
 

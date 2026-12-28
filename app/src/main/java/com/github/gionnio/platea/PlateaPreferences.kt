@@ -1,7 +1,9 @@
 package com.github.gionnio.platea
 
+import com.github.gionnio.platea.preferences.AppChoicePreference
 import com.github.gionnio.platea.preferences.AppPreferences
 import com.github.gionnio.platea.preferences.AppSwitchPreference
+import com.github.gionnio.platea.preferences.PlateaLibraryOrder
 import com.github.gionnio.platea.preferences.updateInterfacePreferences
 import com.github.gionnio.platea.preferences.updatePlaybackOverrides
 
@@ -39,6 +41,20 @@ object PlateaPreferences {
                 prefs.updateInterfacePreferences { plateaNoHomeCache = !value }
             },
             summary = R.string.platea_home_cache_summary,
+        )
+
+    /** Order the libraries open with; the button in the library changes it only for that visit. */
+    val LibraryOrder =
+        AppChoicePreference<AppPreferences, PlateaLibraryOrder>(
+            title = R.string.platea_library_order,
+            defaultValue = PlateaLibraryOrder.LIBRARY_BY_TITLE,
+            displayValues = R.array.platea_library_orders,
+            indexToValue = { PlateaLibraryOrder.forNumber(it) ?: PlateaLibraryOrder.LIBRARY_BY_TITLE },
+            valueToIndex = { if (it != PlateaLibraryOrder.UNRECOGNIZED) it.number else 0 },
+            getter = { it.interfacePreferences.plateaLibraryOrder },
+            setter = { prefs, value ->
+                prefs.updateInterfacePreferences { plateaLibraryOrder = value }
+            },
         )
 
     val AutoUpdate =
