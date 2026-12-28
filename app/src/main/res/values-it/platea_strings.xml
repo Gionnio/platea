@@ -19,9 +19,7 @@
     <string name="platea_featured_new_movie">Novità</string>
     <string name="platea_featured_top">Tra i più votati</string>
     <string name="platea_play_episode">Riproduci %1$s</string>
-    <string name="platea_series">Serie</string>
     <string name="platea_start">Inizia</string>
-    <string name="platea_details">Dettagli</string>
     <string name="platea_play">Riproduci</string>
     <string name="platea_time_left">%1$s rimasti</string>
     <string name="platea_tag_next">PROSSIMO</string>
@@ -67,10 +65,9 @@
     <string name="platea_go_to_series">Vai alla serie</string>
     <string name="platea_start_over">Ricomincia dall\'inizio</string>
     <string name="platea_unknown_language">Lingua sconosciuta</string>
-    <string name="platea_tag_default">PREDEFINITA</string>
-    <string name="platea_tag_forced">FORZATI</string>
-    <string name="platea_tag_external">ESTERNI</string>
-    <string name="platea_forced_only_detail">Solo cartelli e dialoghi in altra lingua</string>
+    <string name="platea_tag_forced">Forzati</string>
+    <string name="platea_tag_external">Esterni</string>
+    <string name="platea_forced_only_detail">Cartelli e dialoghi in altra lingua</string>
     <string name="platea_foreign_audio_subtitles">Sottotitoli per audio straniero</string>
     <string name="platea_foreign_audio_subtitles_summary">Se l\'audio non è in italiano e non ci sono sottotitoli forzati, mostra quelli completi in italiano, altrimenti in inglese</string>
     <string name="platea_resume_episode">Riprendi %1$s</string>

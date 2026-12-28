@@ -1,5 +1,8 @@
 package com.github.gionnio.platea.details
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,6 +114,7 @@ fun PlateaMovieDetails(
     }
 
     var showTracks by remember { mutableStateOf(false) }
+    var tracksButton by remember { mutableStateOf(Rect.Zero) }
 
     Box(modifier.fillMaxSize().background(PlateaColors.Ground)) {
         if (movie == null) {
@@ -174,7 +178,12 @@ fun PlateaMovieDetails(
                         TrailerService.onClick(context, trailer, viewModel::navigateTo)
                     }
                 }
-                HeroButton(stringResource(R.string.platea_audio_subtitles), primary = false) {
+                HeroButton(
+                    stringResource(R.string.platea_audio_subtitles),
+                    primary = false,
+                    open = showTracks,
+                    modifier = Modifier.onGloballyPositioned { tracksButton = it.boundsInRoot() },
+                ) {
                     showTracks = true
                 }
                 WatchedToggle(movie.played, stringResource(R.string.platea_watched)) { viewModel.setWatched(it) }
@@ -236,10 +245,9 @@ fun PlateaMovieDetails(
     }
 
     if (showTracks && movie != null && chosen != null) {
-        TrackPanel(
+        TrackPopup(
             chosen = chosen,
-            prediction = prediction,
-            predictionText = details::predictionText,
+            place = PopupPlace.Under(tracksButton),
             onSelect = { type, index -> viewModel.saveTrackSelection(type, index) },
             onDismiss = { showTracks = false },
         )

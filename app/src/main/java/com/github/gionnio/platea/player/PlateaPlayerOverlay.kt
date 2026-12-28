@@ -82,7 +82,8 @@ import com.github.gionnio.platea.data.model.Chapter
 import com.github.gionnio.platea.data.model.TrackIndex
 import com.github.gionnio.platea.details.PlaybackPrediction
 import com.github.gionnio.platea.details.TrackFormat
-import com.github.gionnio.platea.details.TrackPanel
+import com.github.gionnio.platea.details.PopupPlace
+import com.github.gionnio.platea.details.TrackPopup
 import com.github.gionnio.platea.ui.LocalImageUrlService
 import com.github.gionnio.platea.ui.components.LogoOrTitle
 import com.github.gionnio.platea.ui.formatTime
@@ -109,6 +110,12 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.VideoRangeType
 import org.jellyfin.sdk.model.extensions.ticks
+
+/** A press of the audio or subtitle key; [count] tells one press from the next. */
+data class TracksRequest(
+    val type: MediaStreamType,
+    val count: Int,
+)
 
 /** After "back to the start", a second press within this position goes to the previous episode. */
 private const val RESTART_WINDOW_MS = 4000L
@@ -140,15 +147,21 @@ fun PlateaPlayerOverlay(
     onChangeAudio: (Int) -> Unit,
     onChangeSubtitle: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    /** Grows each time the subtitle or audio key of the remote is pressed: opens the track panel. */
-    tracksRequest: Int = 0,
+    /** The subtitle or audio key of the remote was pressed: opens that list. */
+    tracksRequest: TracksRequest? = null,
     /** Frames shown above the seek bar while moving along it (null when the server has none). */
     trickplay: TrickplaySource? = null,
 ) {
     val visible = controllerViewState.controlsVisible
     var showChapters by remember { mutableStateOf(false) }
-    var showTracks by remember { mutableStateOf(false) }
-    LaunchedEffect(tracksRequest) { if (tracksRequest > 0) showTracks = true }
+    // The list open above the Audio and Subtitles buttons
+    var openTracks by remember { mutableStateOf<MediaStreamType?>(null) }
+    val showTracks: (MediaStreamType) -> Unit = {
+        showChapters = false
+        controllerViewState.showControls(Long.MAX_VALUE)
+        openTracks = it
+    }
+    LaunchedEffect(tracksRequest) { tracksRequest?.let { showTracks(it.type) } }
     LaunchedEffect(visible) { if (!visible) showChapters = false }
 
     val streams = currentPlayback?.mediaSourceInfo?.mediaStreams.orEmpty()
@@ -209,10 +222,8 @@ fun PlateaPlayerOverlay(
                     chapters = chapters,
                     showChapters = showChapters,
                     onShowChapters = { showChapters = it },
-                    onTracks = {
-                        controllerViewState.pulseControls(Long.MAX_VALUE)
-                        showTracks = true
-                    },
+                    openTracks = openTracks,
+                    onTracks = showTracks,
                     nextEnabled = nextEnabled,
                     onNext = onNext,
                     onPrevious = onPrevious,
@@ -228,17 +239,16 @@ fun PlateaPlayerOverlay(
         }
     }
 
-    if (showTracks) {
-        val text = prediction?.let { methodText(it) }.orEmpty()
-        TrackPanel(
+    openTracks?.let { type ->
+        TrackPopup(
             streams = streams,
             audioIndex = currentPlayback?.audioIndex,
             subtitleIndex = subtitleIndex,
-            prediction = prediction,
-            predictionText = { text },
-            onSelect = { type, index -> if (type == MediaStreamType.AUDIO) onChangeAudio(index) else onChangeSubtitle(index) },
+            types = listOf(type),
+            place = PopupPlace.AbovePlayerButtons,
+            onSelect = { _, index -> if (type == MediaStreamType.AUDIO) onChangeAudio(index) else onChangeSubtitle(index) },
             onDismiss = {
-                showTracks = false
+                openTracks = null
                 controllerViewState.pulseControls()
             },
         )
@@ -320,7 +330,8 @@ private fun BottomControls(
     chapters: List<Chapter>,
     showChapters: Boolean,
     onShowChapters: (Boolean) -> Unit,
-    onTracks: () -> Unit,
+    openTracks: MediaStreamType?,
+    onTracks: (MediaStreamType) -> Unit,
     nextEnabled: Boolean,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -337,6 +348,17 @@ private fun BottomControls(
     var seeking by remember { mutableLongStateOf(-1L) }
     var returnToChapters by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+    // Opened with the keys of the remote, the cursor is somewhere else: bring it to the button of the list, which
+    // gets it back on closing
+    val audioFocus = remember { FocusRequester() }
+    val subtitlesFocus = remember { FocusRequester() }
+    LaunchedEffect(openTracks) {
+        when (openTracks) {
+            MediaStreamType.AUDIO -> runCatching { audioFocus.requestFocus() }
+            MediaStreamType.SUBTITLE -> runCatching { subtitlesFocus.requestFocus() }
+            else -> Unit
+        }
+    }
     LaunchedEffect(showChapters) {
         if (!showChapters && returnToChapters) {
             runCatching { chaptersFocus.requestFocus() }
@@ -359,15 +381,15 @@ private fun BottomControls(
                 if (trickplay != null) {
                     TrickplayStrip(trickplay, seeking, Modifier.align(Alignment.BottomCenter).wrapContentHeight(Alignment.Bottom, unbounded = true))
                 }
-            } else if (!showChapters) {
+            } else if (!showChapters && openTracks == null) {
                 NowPlaying(item, Modifier.align(Alignment.BottomStart))
             }
         }
         SeekRow(player, chapters, controllerViewState, seekBack, seekForward, onSeek, trickplay, onSeeking = { seeking = it })
         Box(Modifier.fillMaxWidth()) {
             Island(Modifier.align(Alignment.CenterStart)) {
-                PillButton(stringResource(R.string.platea_audio_short), onClick = onTracks)
-                PillButton(stringResource(R.string.platea_subtitles_short), onClick = onTracks)
+                PillButton(stringResource(R.string.platea_audio_short), open = openTracks == MediaStreamType.AUDIO, modifier = Modifier.focusRequester(audioFocus), onClick = { onTracks(MediaStreamType.AUDIO) })
+                PillButton(stringResource(R.string.platea_subtitles_short), open = openTracks == MediaStreamType.SUBTITLE, modifier = Modifier.focusRequester(subtitlesFocus), onClick = { onTracks(MediaStreamType.SUBTITLE) })
             }
             Island(Modifier.align(Alignment.Center), height = 54.dp) {
                 // Back to the start; pressed again right away (still in the first seconds): previous episode
@@ -469,6 +491,8 @@ private fun NowPlaying(
 private fun PillButton(
     label: String,
     selected: Boolean = false,
+    /** Its list is open and has the cursor: gold instead of white. */
+    open: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -478,10 +502,11 @@ private fun PillButton(
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = Color.Transparent,
-                contentColor = if (selected) PlateaColors.Gold else PlateaColors.Text,
-                focusedContainerColor = PlateaColors.Text,
-                focusedContentColor = PlateaColors.Ground,
+                contentColor = if (selected || open) PlateaColors.Gold else PlateaColors.Text,
+                focusedContainerColor = if (open) Color.Transparent else PlateaColors.Text,
+                focusedContentColor = if (open) PlateaColors.Gold else PlateaColors.Ground,
             ),
+        border = openBorder(open),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         modifier = modifier.height(32.dp),
     ) {
@@ -808,4 +833,10 @@ private fun methodColor(method: PlaybackPrediction.Method?): Color =
         PlaybackPrediction.Method.REMUX -> PlateaColors.Gold
         PlaybackPrediction.Method.TRANSCODE -> Color(0xFFF87171)
         null -> PlateaColors.Text
+    }
+
+@Composable
+private fun openBorder(open: Boolean) =
+    (if (open) Border(BorderStroke(1.dp, PlateaColors.Gold.copy(alpha = 0.7f)), shape = RoundedCornerShape(50)) else Border.None).let {
+        ClickableSurfaceDefaults.border(border = it, focusedBorder = it)
     }

@@ -1,5 +1,6 @@
 package com.github.gionnio.platea.ui.playback
 
+import org.jellyfin.sdk.model.api.MediaStreamType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -29,7 +30,7 @@ class PlaybackKeyHandler(
     private val onInteraction: () -> Unit,
     private val onStop: () -> Unit,
     /** The subtitle or audio key of the remote was pressed. */
-    private val onTracksKey: () -> Unit,
+    private val onTracksKey: (MediaStreamType) -> Unit,
     /** The "next" and "previous" keys of the remote: the player holds one title, the queue is the view model's. */
     private val onNext: () -> Unit,
     private val onPrevious: () -> Unit,
@@ -94,7 +95,7 @@ class PlaybackKeyHandler(
                 }
 
                 Key.Captions, Key.MediaAudioTrack -> {
-                    onTracksKey.invoke()
+                    onTracksKey.invoke(if (it.key == Key.Captions) MediaStreamType.SUBTITLE else MediaStreamType.AUDIO)
                 }
 
                 Key.MediaStop -> {

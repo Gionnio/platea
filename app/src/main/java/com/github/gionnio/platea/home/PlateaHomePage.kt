@@ -343,8 +343,8 @@ private fun CardMenu(
             actions.episode?.let { add(MenuAction(stringResource(R.string.platea_go_to_episode)) { onPick(it) }) }
             add(MenuAction(actions.detailsLabel) { onPick(actions.details) })
         }
-    // Episodes: "S8:E7 · 5 min rimasti"; movies already show the time left in the first button
-    ActionMenu(card.title, card.subtitle?.takeIf { it.startsWith("S") && it.contains(":E") }, options, onDismiss)
+    // Episodes: just "S8:E7", the time left is already in the first choice
+    ActionMenu(card.title, card.subtitle?.takeIf { it.startsWith("S") && it.contains(":E") }?.substringBefore(" · "), options, onDismiss)
 }
 
 /**
@@ -607,6 +607,8 @@ internal fun HeroButton(
     label: String,
     primary: Boolean,
     modifier: Modifier = Modifier,
+    /** What it opened is on screen and has the cursor: gold instead of white. */
+    open: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -615,14 +617,14 @@ internal fun HeroButton(
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = PlateaColors.Surface.copy(alpha = 0.6f),
-                contentColor = PlateaColors.Text,
-                focusedContainerColor = PlateaColors.Text,
-                focusedContentColor = PlateaColors.Ground,
+                contentColor = if (open) PlateaColors.Gold else PlateaColors.Text,
+                focusedContainerColor = if (open) PlateaColors.Surface else PlateaColors.Text,
+                focusedContentColor = if (open) PlateaColors.Gold else PlateaColors.Ground,
             ),
         border =
             ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(1.dp, PlateaColors.Border)),
-                focusedBorder = Border(BorderStroke(2.dp, PlateaColors.Text.copy(alpha = 0.35f)), inset = (-2).dp),
+                border = Border(BorderStroke(1.dp, if (open) PlateaColors.Gold else PlateaColors.Border)),
+                focusedBorder = if (open) Border(BorderStroke(1.dp, PlateaColors.Gold)) else Border(BorderStroke(2.dp, PlateaColors.Text.copy(alpha = 0.35f)), inset = (-2).dp),
             ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = PlateaDimens.FOCUS_SCALE),
         modifier = modifier.height(PlateaDimens.ButtonHeight),

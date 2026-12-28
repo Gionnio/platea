@@ -1,5 +1,7 @@
 package com.github.gionnio.platea.details
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -143,6 +145,8 @@ fun PlateaSeriesDetails(
     }
 
     var menuFor by remember { mutableStateOf<BaseItem?>(null) }
+    // The button the track popup hangs from; null when it was opened from the menu of an episode
+    var tracksButton by remember { mutableStateOf<Rect?>(null) }
 
     Box(modifier.fillMaxSize().background(PlateaColors.Ground)) {
         val series = state.series
@@ -182,7 +186,10 @@ fun PlateaSeriesDetails(
                     Text(stringResource(R.string.platea_theme), style = PlateaType.Chip.copy(fontWeight = FontWeight.SemiBold), color = PlateaColors.Text)
                 }
             }
-            Hero(series, next, state, prediction, details, viewModel, memory, playFocus)
+            Hero(series, next, state, prediction, details, viewModel, memory, playFocus, tracksOpen = state.tracksItem != null && tracksButton != null) { item, button ->
+                tracksButton = button
+                viewModel.openTracks(item)
+            }
             if (manySeasons) {
                 SeasonTabs(state, viewModel, Modifier.padding(top = 258.dp), current = seasonsFocus, up = playFocus, down = episodesFocus)
             } else {
@@ -238,7 +245,7 @@ fun PlateaSeriesDetails(
         val resume = ep.resumeMs > 0 && !ep.played
         ActionMenu(
             title = "${ep.data.indexNumber ?: ""}. ${ep.name.orEmpty()}",
-            subtitle = viewModel.code(ep) + (if (resume) " · " + stringResource(R.string.platea_time_left, viewModel.timeLeft(ep)) else ""),
+            subtitle = viewModel.code(ep),
             actions =
                 buildList {
                     if (resume) {
@@ -247,7 +254,7 @@ fun PlateaSeriesDetails(
                     } else {
                         add(MenuAction(stringResource(R.string.platea_play), play = true) { menuFor = null; memory.remember("episodes"); viewModel.play(ep, fromStart = true) })
                     }
-                    add(MenuAction(stringResource(R.string.platea_audio_subtitles)) { menuFor = null; viewModel.openTracks(ep) })
+                    add(MenuAction(stringResource(R.string.platea_audio_subtitles)) { menuFor = null; tracksButton = null; viewModel.openTracks(ep) })
                     add(
                         MenuAction(stringResource(if (ep.played) R.string.platea_mark_unwatched else R.string.platea_mark_watched)) {
                             menuFor = null
@@ -262,10 +269,9 @@ fun PlateaSeriesDetails(
     val tracksItem = state.tracksItem
     val tracksChosen = state.tracksChosen
     if (tracksItem != null && tracksChosen != null) {
-        TrackPanel(
+        TrackPopup(
             chosen = tracksChosen,
-            prediction = if (tracksItem.id == next?.id) prediction else null,
-            predictionText = details::predictionText,
+            place = tracksButton?.let { PopupPlace.Under(it) } ?: PopupPlace.Center,
             onSelect = { type, index -> viewModel.saveTrackSelection(type, index) },
             onDismiss = viewModel::closeTracks,
         )
@@ -282,6 +288,9 @@ private fun Hero(
     viewModel: PlateaSeriesViewModel,
     memory: com.github.gionnio.platea.ui.FocusMemory,
     playFocus: FocusRequester,
+    /** The track popup of the button is on screen. */
+    tracksOpen: Boolean,
+    onTracks: (BaseItem, Rect) -> Unit,
 ) {
     LaunchedEffect(next?.id) {
         if (next != null && (!memory.restoring || memory.key == "play")) {
@@ -344,7 +353,13 @@ private fun Hero(
                         viewModel.play(next, fromStart = true, fromButton = true)
                     }
                 }
-                HeroButton(stringResource(R.string.platea_audio_subtitles), primary = false) { viewModel.openTracks(next) }
+                var bounds by remember { mutableStateOf(Rect.Zero) }
+                HeroButton(
+                    stringResource(R.string.platea_audio_subtitles),
+                    primary = false,
+                    open = tracksOpen,
+                    modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
+                ) { onTracks(next, bounds) }
             }
             // Watched refers to the episode on the play button, not to the whole series
             // (whole seasons: long press on a season tab)

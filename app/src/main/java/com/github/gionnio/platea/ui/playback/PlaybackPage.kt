@@ -1,5 +1,6 @@
 package com.github.gionnio.platea.ui.playback
 
+import com.github.gionnio.platea.player.TracksRequest
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -155,7 +156,7 @@ fun PlaybackPageContent(
 
     val contentScale = prefs.globalContentScale.scale
     // The subtitle and audio keys of the remote open the Platea track panel
-    var tracksRequest by remember { mutableIntStateOf(0) }
+    var tracksRequest by remember { mutableStateOf<TracksRequest?>(null) }
 
     val presentationState = rememberPresentationState(player, false)
     val playbackState by rememberPlayerState(player)
@@ -212,7 +213,7 @@ fun PlaybackPageContent(
                     player.stop()
                     viewModel.navigationManager.goBack()
                 },
-                onTracksKey = { tracksRequest++ },
+                onTracksKey = { tracksRequest = TracksRequest(it, (tracksRequest?.count ?: 0) + 1) },
                 onNext = viewModel::playNextUp,
                 onPrevious = viewModel::playPreviousOrFetch,
             )

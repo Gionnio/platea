@@ -19,9 +19,7 @@
     <string name="platea_featured_new_movie">New</string>
     <string name="platea_featured_top">Top rated</string>
     <string name="platea_play_episode">Play %1$s</string>
-    <string name="platea_series">Series</string>
     <string name="platea_start">Start</string>
-    <string name="platea_details">Details</string>
     <string name="platea_play">Play</string>
     <string name="platea_time_left">%1$s left</string>
     <string name="platea_tag_next">NEXT</string>
@@ -67,10 +65,9 @@
     <string name="platea_go_to_series">Go to the series</string>
     <string name="platea_start_over">Start over</string>
     <string name="platea_unknown_language">Unknown language</string>
-    <string name="platea_tag_default">DEFAULT</string>
-    <string name="platea_tag_forced">FORCED</string>
-    <string name="platea_tag_external">EXTERNAL</string>
-    <string name="platea_forced_only_detail">Only signs and foreign dialogue</string>
+    <string name="platea_tag_forced">Forced</string>
+    <string name="platea_tag_external">External</string>
+    <string name="platea_forced_only_detail">Signs and dialogue in another language</string>
     <string name="platea_foreign_audio_subtitles">Subtitles for foreign audio</string>
     <string name="platea_foreign_audio_subtitles_summary">When the audio is not in your language and there are no forced subtitles, show full subtitles in your language, otherwise in English</string>
     <string name="platea_resume_episode">Resume %1$s</string>
