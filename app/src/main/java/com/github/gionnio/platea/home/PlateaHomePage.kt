@@ -320,13 +320,11 @@ private fun cardContent(
         progress = card.progress,
         label = if (row.style == RowStyle.LANDSCAPE) card.subtitle.orEmpty() else null,
         action =
-            stringResource(
-                when (card.ok) {
-                    CardOk.OPEN -> R.string.platea_ok_open
-                    CardOk.PLAY -> R.string.platea_ok_play
-                    CardOk.RESUME -> R.string.platea_ok_resume
-                },
-            ),
+            when (card.ok) {
+                CardOk.OPEN -> null
+                CardOk.PLAY -> stringResource(R.string.platea_play)
+                CardOk.RESUME -> stringResource(R.string.platea_resume)
+            },
     )
 }
 

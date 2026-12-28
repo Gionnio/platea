@@ -279,16 +279,13 @@
     <string name="platea_row_featured">In primo piano</string>
     <string name="platea_next_episode">Prossimo episodio</string>
     <string name="platea_to_watch">%1$d da vedere</string>
-    <string name="platea_ok_open">OK Apri</string>
-    <string name="platea_ok_play">OK Riproduci</string>
-    <string name="platea_ok_resume">OK Riprendi</string>
     <string name="platea_genre_title">Genere</string>
     <string name="platea_position">%1$d di %2$d</string>
     <string name="platea_next_code">Prossimo: %1$s</string>
     <string name="platea_seasons_title">Stagione</string>
     <string name="platea_all_seen">tutti visti</string>
     <string name="platea_seen_count">%1$d visti</string>
-    <string name="platea_seek_hint">OK per andare qui · Indietro per annullare</string>
+    <string name="platea_seek_hint">Premi OK per riprendere da qui</string>
     <string name="platea_audio_short">Audio</string>
     <string name="platea_subtitles_short">Sottotitoli</string>
     <string name="platea_tech_sheet_title">Scheda tecnica</string>

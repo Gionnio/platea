@@ -33,6 +33,7 @@ import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -204,12 +205,14 @@ fun PlateaSeriesDetails(
                 )
             }
             if (state.people.isNotEmpty()) {
-                Text(
-                    "▾ " + stringResource(R.string.platea_cast),
-                    style = PlateaType.CardSub,
-                    color = PlateaColors.TextSecondary,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 516.dp).graphicsLayer { alpha = 1f - shift },
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 514.dp).graphicsLayer { alpha = 1f - shift },
+                ) {
+                    Text(stringResource(R.string.platea_cast), style = PlateaType.CardSub, color = PlateaColors.TextSecondary)
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = PlateaColors.TextSecondary, modifier = Modifier.size(14.dp))
+                }
                 // Laid out below the visible page
                 Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).padding(top = 560.dp).onFocusChanged { castFocused = it.hasFocus }) {
                     Text(stringResource(R.string.platea_cast), style = PlateaType.RowTitle, color = PlateaColors.Text, modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, bottom = 14.dp))

@@ -3,6 +3,7 @@ package com.github.gionnio.platea.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +80,7 @@ data class StripCardContent(
     val caption: Pair<String, String?>? = null,
     /** Second line of the label under the card while its row is at rest; null: no label. */
     val label: String? = null,
-    /** What OK does. */
+    /** Shown with a play icon when the card starts playback; null: it opens a page, which needs no label. */
     val action: String? = null,
 )
 
@@ -175,19 +177,20 @@ private fun BoxScope.WideText(
         }
     }
     content.action?.let {
-        Text(
-            it,
-            style = PlateaType.CardSub.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-            color = PlateaColors.Text,
-            maxLines = 1,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             modifier =
                 fade
                     .align(Alignment.BottomEnd)
                     .padding(end = 13.dp, bottom = if (content.progress != null) 22.dp else 13.dp)
                     .clip(CircleShape)
                     .background(PlateaColors.Ground.copy(alpha = 0.8f))
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
-        )
+                    .padding(start = 8.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
+        ) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = PlateaColors.Text, modifier = Modifier.size(13.dp))
+            Text(it, style = PlateaType.CardSub.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = PlateaColors.Text, maxLines = 1)
+        }
     }
 }
 

@@ -14,12 +14,12 @@
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/home.jpg" alt="Home"></td>
-    <td><img src="docs/screenshots/movie.jpg" alt="Movie page with the technical sheet"></td>
+    <td><img src="docs/screenshots/home.jpg" alt="Home with the title under the cursor open in a wide card"></td>
+    <td><img src="docs/screenshots/movie.jpg" alt="Movie page with the technical details"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/movies.jpg" alt="Movie library"></td>
-    <td><img src="docs/screenshots/series.jpg" alt="Series page"></td>
+    <td><img src="docs/screenshots/movies.jpg" alt="Movie library with the letter index"></td>
+    <td><img src="docs/screenshots/series.jpg" alt="Series page with all the episodes in one row"></td>
   </tr>
 </table>
 
@@ -35,7 +35,7 @@
 - **Smooth 24p**: refresh rate switching before playback, and tunneled playback on TVs that only offer 60 Hz to Android.
 - **Subtitles**: PGS and ASS rendered by the app, forced-only by default, full subtitles when the audio is in another language, track choices remembered per title and per series.
 - **Direct reading from the NAS** (optional, like Infuse): in direct play the file is read from the SMB share instead of going through the Jellyfin server, with a fallback to the server stream.
-- **Its own interface** in the "velvet and gold" design: home with a featured title, libraries, movie and series pages, collections, people, search with voice input, player with chapters, seek bar previews (trickplay), skip intro and next episode, built-in diagnostics, profiles with PIN, screensaver.
+- **Its own interface** in the "velvet and gold" design: home whose rows open the title under the cursor into a wide card, libraries with a letter index and genres, movie and series pages, collections, people, search with voice input, player with chapters, seek bar previews (trickplay), skip intro and next episode, built-in diagnostics, profiles with PIN, screensaver.
 - **Theme songs** of the series from Jellyfin, which keep playing from the home to the series page.
 - **Automatic updates** from the GitHub releases, with a prompt on the home.
 - **Playback journal**: how every title was served and how long it took to start, kept on the device.
