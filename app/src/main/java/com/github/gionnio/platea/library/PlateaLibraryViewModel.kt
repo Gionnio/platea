@@ -402,11 +402,14 @@ class PlateaLibraryViewModel
         }
     }
 
-/** Letter a title is filed under: its sort name's initial without accents, '#' for anything else. */
+/**
+ * Letter a title is filed under: its sort name's initial without accents, '#' for anything else. Spaces are not
+ * trimmed: the server puts them in place of leading dots and sorts those titles first, before the numbers.
+ */
 internal fun initialOf(sortName: String): Char {
     val c =
         java.text.Normalizer
-            .normalize(sortName.trim(), java.text.Normalizer.Form.NFD)
+            .normalize(sortName, java.text.Normalizer.Form.NFD)
             .firstOrNull()
             ?.uppercaseChar() ?: '#'
     return if (c in 'A'..'Z') c else '#'
