@@ -1,6 +1,5 @@
 package com.github.gionnio.platea.player
 
-import com.github.gionnio.platea.util.isForcedTrack
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,7 +80,11 @@ import com.github.gionnio.platea.R
 import com.github.gionnio.platea.data.model.BaseItem
 import com.github.gionnio.platea.data.model.Chapter
 import com.github.gionnio.platea.data.model.TrackIndex
+import com.github.gionnio.platea.details.PlaybackPrediction
+import com.github.gionnio.platea.details.TrackFormat
+import com.github.gionnio.platea.details.TrackPanel
 import com.github.gionnio.platea.ui.LocalImageUrlService
+import com.github.gionnio.platea.ui.components.LogoOrTitle
 import com.github.gionnio.platea.ui.formatTime
 import com.github.gionnio.platea.ui.playback.AnalyticsState
 import com.github.gionnio.platea.ui.playback.ControllerViewState
@@ -88,16 +93,12 @@ import com.github.gionnio.platea.ui.playback.calculateSeekAccelerationMultiplier
 import com.github.gionnio.platea.ui.seekBack
 import com.github.gionnio.platea.ui.seekForward
 import com.github.gionnio.platea.ui.skipStringRes
-import com.github.gionnio.platea.details.PlaybackPrediction
-import com.github.gionnio.platea.details.TrackFormat
-import com.github.gionnio.platea.details.TrackPanel
 import com.github.gionnio.platea.ui.theme.PlateaColors
 import com.github.gionnio.platea.ui.theme.PlateaDimens
 import com.github.gionnio.platea.ui.theme.PlateaType
 import java.time.LocalTime
 import java.util.Locale
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -183,7 +184,6 @@ fun PlateaPlayerOverlay(
                         .height(110.dp)
                         .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 1f to Color.Transparent)),
                 )
-                TopBar(item, player, prediction, video, audio, Modifier.align(Alignment.TopStart))
                 // Diagnostics are part of the controls: shown with them, never over the film alone
                 Diagnostics(
                     currentPlayback = currentPlayback,
@@ -197,9 +197,11 @@ fun PlateaPlayerOverlay(
                         } else {
                             prediction?.let { methodText(it) }
                         },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 85.dp, end = PlateaDimens.SafeHorizontal),
+                    method = prediction?.method,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = PlateaDimens.SafeTop, end = PlateaDimens.SafeHorizontal),
                 )
                 BottomControls(
+                    item = item,
                     player = player,
                     trickplay = trickplay,
                     controllerViewState = controllerViewState,
@@ -207,13 +209,6 @@ fun PlateaPlayerOverlay(
                     chapters = chapters,
                     showChapters = showChapters,
                     onShowChapters = { showChapters = it },
-                    audioLabel = audio?.let { listOfNotNull(TrackFormat.language(it.language), channels(it)).joinToString(" ") } ?: stringResource(R.string.platea_none),
-                    subtitleLabel =
-                        when {
-                            subtitleIndex == TrackIndex.ONLY_FORCED -> stringResource(R.string.platea_forced_only)
-                            subtitle == null -> stringResource(R.string.platea_none)
-                            else -> listOfNotNull(TrackFormat.language(subtitle.language), if (subtitle.isForcedTrack) stringResource(R.string.platea_forced) else null).joinToString(" ")
-                        },
                     onTracks = {
                         controllerViewState.pulseControls(Long.MAX_VALUE)
                         showTracks = true
@@ -313,86 +308,11 @@ private fun displayMode(): Display.Mode? {
 
 private fun hz(rate: Float) = String.format(Locale.ITALY, "%.3f", rate).trimEnd('0').trimEnd(',') + " Hz"
 
-// --- Top ---
-
-@Composable
-private fun TopBar(
-    item: BaseItem?,
-    player: Player,
-    prediction: PlaybackPrediction?,
-    video: MediaStream?,
-    audio: MediaStream?,
-    modifier: Modifier,
-) {
-    val context = LocalContext.current
-    val endTime by produceState("…", player) {
-        while (isActive) {
-            val remaining = ((player.duration - player.currentPosition) / player.playbackParameters.speed).toLong().coerceAtLeast(0).milliseconds
-            value = formatTime(context, LocalTime.now().plusSeconds(remaining.inWholeSeconds))
-            delay(1.seconds)
-        }
-    }
-    val mode = displayMode()
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = modifier.fillMaxWidth().padding(start = PlateaDimens.SafeHorizontal, end = PlateaDimens.SafeHorizontal, top = PlateaDimens.SafeTop),
-    ) {
-        Column(Modifier.weight(1f)) {
-            val episode = item?.data?.seriesName != null
-            Text(
-                (if (episode) item?.data?.seriesName else item?.name).orEmpty(),
-                style = PlateaType.HeroTitle.copy(fontSize = 18.sp),
-                color = PlateaColors.Text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (episode) {
-                Text(
-                    "S${item?.data?.parentIndexNumber ?: 0}:E${item?.data?.indexNumber ?: 0} · ${item?.name.orEmpty()}",
-                    style = PlateaType.Body.copy(fontWeight = FontWeight.SemiBold),
-                    color = PlateaColors.Text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            Text(stringResource(R.string.ends_at, endTime), style = PlateaType.Body, color = PlateaColors.TextSecondary, modifier = Modifier.padding(top = 3.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            prediction?.let {
-                val (label, color) =
-                    when (it.method) {
-                        PlaybackPrediction.Method.DIRECT_PLAY -> stringResource(R.string.platea_chip_direct) to PlateaColors.OkGreen
-                        PlaybackPrediction.Method.REMUX -> stringResource(R.string.platea_chip_remux) to PlateaColors.Gold
-                        PlaybackPrediction.Method.TRANSCODE -> stringResource(R.string.platea_chip_transcode) to Color(0xFFF87171)
-                    }
-                Chip(label, color, color.copy(alpha = 0.2f))
-            }
-            hdrLabel(video)?.let { Chip(it) }
-            audio?.let { Chip(TrackFormat.audioFormat(it).uppercase()) }
-            mode?.let { Chip(hz(it.refreshRate)) }
-        }
-    }
-}
-
-@Composable
-private fun Chip(
-    text: String,
-    color: Color = PlateaColors.Text,
-    background: Color = Color.White.copy(alpha = 0.1f),
-) {
-    Text(
-        text,
-        style = PlateaType.Badge.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-        color = color,
-        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(background).padding(horizontal = 7.dp, vertical = 4.dp),
-    )
-}
-
 // --- Bottom ---
 
 @Composable
 private fun BottomControls(
+    item: BaseItem?,
     player: Player,
     trickplay: TrickplaySource?,
     controllerViewState: ControllerViewState,
@@ -400,8 +320,6 @@ private fun BottomControls(
     chapters: List<Chapter>,
     showChapters: Boolean,
     onShowChapters: (Boolean) -> Unit,
-    audioLabel: String,
-    subtitleLabel: String,
     onTracks: () -> Unit,
     nextEnabled: Boolean,
     onNext: () -> Unit,
@@ -416,6 +334,7 @@ private fun BottomControls(
 ) {
     val playFocus = remember { FocusRequester() }
     val chaptersFocus = remember { FocusRequester() }
+    var seeking by remember { mutableLongStateOf(-1L) }
     var returnToChapters by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
     LaunchedEffect(showChapters) {
@@ -434,13 +353,23 @@ private fun BottomControls(
                 onShowChapters(false)
             })
         }
-        SeekRow(player, chapters, controllerViewState, seekBack, seekForward, onSeek, trickplay)
-        Box(Modifier.fillMaxWidth()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.align(Alignment.CenterStart)) {
-                PillButton(stringResource(R.string.platea_player_audio, audioLabel), onClick = onTracks)
-                PillButton(stringResource(R.string.platea_player_subtitles, subtitleLabel), onClick = onTracks)
+        // The title; while looking for a scene, the frames around it
+        Box(Modifier.fillMaxWidth().height(if (showChapters) 0.dp else 52.dp)) {
+            if (seeking >= 0) {
+                if (trickplay != null) {
+                    TrickplayStrip(trickplay, seeking, Modifier.align(Alignment.BottomCenter).wrapContentHeight(Alignment.Bottom, unbounded = true))
+                }
+            } else if (!showChapters) {
+                NowPlaying(item, Modifier.align(Alignment.BottomStart))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.Center)) {
+        }
+        SeekRow(player, chapters, controllerViewState, seekBack, seekForward, onSeek, trickplay, onSeeking = { seeking = it })
+        Box(Modifier.fillMaxWidth()) {
+            Island(Modifier.align(Alignment.CenterStart)) {
+                PillButton(stringResource(R.string.platea_audio_short), onClick = onTracks)
+                PillButton(stringResource(R.string.platea_subtitles_short), onClick = onTracks)
+            }
+            Island(Modifier.align(Alignment.Center), height = 54.dp) {
                 // Back to the start; pressed again right away (still in the first seconds): previous episode
                 RoundButton(32.dp, onClick = {
                     if (isEpisode && player.currentPosition < RESTART_WINDOW_MS) onPrevious() else player.seekTo(0)
@@ -471,12 +400,9 @@ private fun BottomControls(
                     RoundButton(32.dp, onClick = onNext) { tint ->
                         Icon(painterResource(R.drawable.baseline_skip_next_24), contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
                     }
-                } else {
-                    // Keeps play/pause centred when there is nothing after this title
-                    Spacer(Modifier.size(32.dp))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.align(Alignment.CenterEnd)) {
+            if (currentSegment != null || chapters.isNotEmpty()) Island(Modifier.align(Alignment.CenterEnd)) {
                 currentSegment?.let { segment ->
                     PillButton(stringResource(segment.type.skipStringRes), onClick = { player.seekTo(segment.endTicks.ticks.inWholeMilliseconds) })
                 }
@@ -484,6 +410,57 @@ private fun BottomControls(
                     PillButton(stringResource(R.string.platea_chapters), selected = showChapters, modifier = Modifier.focusRequester(chaptersFocus), onClick = { onShowChapters(!showChapters) })
                 }
             }
+        }
+    }
+}
+
+/** A group of controls on dark glass. The video cannot be blurred behind it, so the glass is a translucent tint. */
+@Composable
+private fun Island(
+    modifier: Modifier,
+    height: Dp = 42.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+        modifier =
+            modifier
+                .height(height)
+                .background(Brush.linearGradient(listOf(PlateaColors.Avatar.copy(alpha = 0.72f), PlateaColors.Surface.copy(alpha = 0.78f))), shape)
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), shape)
+                .padding(horizontal = 5.dp),
+    )
+}
+
+/** Logo of what is playing, and for an episode its code and title. */
+@Composable
+private fun NowPlaying(
+    item: BaseItem?,
+    modifier: Modifier,
+) {
+    if (item == null) return
+    val images = LocalImageUrlService.current
+    val showId = item.data.seriesId ?: item.id
+    val episode = item.data.seriesName != null
+    Row(verticalAlignment = Alignment.Bottom, modifier = modifier) {
+        LogoOrTitle(
+            remember(showId) { images.getLogoUrl(showId) },
+            (if (episode) item.data.seriesName else item.name).orEmpty(),
+            maxWidth = 190.dp,
+            height = 50.dp,
+        )
+        if (episode) {
+            Spacer(Modifier.width(14.dp))
+            Text(
+                "S${item.data.parentIndexNumber ?: 0}:E${item.data.indexNumber ?: 0} · ${item.name.orEmpty()}",
+                style = PlateaType.Body.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                color = PlateaColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -497,24 +474,19 @@ private fun PillButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PlateaDimens.ButtonRadius)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors =
             ClickableSurfaceDefaults.colors(
-                containerColor = PlateaColors.Surface.copy(alpha = 0.6f),
+                containerColor = Color.Transparent,
                 contentColor = if (selected) PlateaColors.Gold else PlateaColors.Text,
                 focusedContainerColor = PlateaColors.Text,
                 focusedContentColor = PlateaColors.Ground,
             ),
-        border =
-            ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(1.dp, if (selected) PlateaColors.Gold.copy(alpha = 0.6f) else PlateaColors.Border)),
-                focusedBorder = Border(BorderStroke(2.dp, PlateaColors.Text.copy(alpha = 0.35f)), inset = (-2).dp),
-            ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = PlateaDimens.FOCUS_SCALE),
-        modifier = modifier.height(28.dp),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        modifier = modifier.height(32.dp),
     ) {
-        Box(Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            Text(label, style = PlateaType.Button.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Box(Modifier.fillMaxHeight().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = PlateaType.Button.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
     }
 }
@@ -535,7 +507,7 @@ private fun RoundButton(
         colors =
             ClickableSurfaceDefaults.colors(
                 // Same dark glass for all; white only under the cursor (play/pause included)
-                containerColor = Color.White.copy(alpha = 0.12f),
+                containerColor = if (size > 40.dp) Color.White.copy(alpha = 0.12f) else Color.Transparent,
                 focusedContainerColor = PlateaColors.Text,
             ),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.5.dp, PlateaColors.Text.copy(alpha = 0.3f)), inset = (-3).dp, shape = CircleShape)),
@@ -559,7 +531,10 @@ private fun SeekRow(
     seekForward: Duration,
     onSeek: (Long) -> Unit,
     trickplay: TrickplaySource?,
+    /** The position being looked for, -1 when there is none. */
+    onSeeking: (Long) -> Unit,
 ) {
+    val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     var position by remember(player) { mutableLongStateOf(player.currentPosition) }
@@ -573,32 +548,50 @@ private fun SeekRow(
         }
     }
     LaunchedEffect(focused) { if (!focused) seekPosition = -1L }
+    LaunchedEffect(seekPosition) { onSeeking(seekPosition) }
     val duration = player.duration.coerceAtLeast(1L)
-    val shown = if (focused && seekPosition >= 0) seekPosition else position
+    val seeking = focused && seekPosition >= 0
+    val shown = if (seeking) seekPosition else position
 
     fun seekBy(deltaMs: Long) {
-        controllerViewState.pulseControls()
+        // The controls stay up until the user confirms or cancels
+        controllerViewState.pulseControls(Long.MAX_VALUE)
         seekPosition = (shown + deltaMs).coerceIn(0L, duration)
-        onSeek(seekPosition)
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(timecode(shown), style = PlateaType.Body.copy(fontWeight = FontWeight.SemiBold), color = PlateaColors.Text, modifier = Modifier.width(56.dp))
-        Spacer(Modifier.width(6.dp))
+    fun endSeek(confirm: Boolean) {
+        if (confirm) {
+            position = seekPosition
+            onSeek(seekPosition)
+        }
+        seekPosition = -1L
+        controllerViewState.pulseControls()
+    }
+    // One frame at a time when the server has them, else the skip times of the settings
+    val back = trickplay?.info?.interval?.toLong()?.takeIf { it > 0 } ?: seekBack.inWholeMilliseconds
+    val forward = trickplay?.info?.interval?.toLong()?.takeIf { it > 0 } ?: seekForward.inWholeMilliseconds
+
+    Column(Modifier.fillMaxWidth()) {
         val barHeight by animateDpAsState(if (focused) 5.dp else 4.dp, label = "bar")
         BoxWithConstraints(
             contentAlignment = Alignment.CenterStart,
             modifier =
                 Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .height(18.dp)
                     .onPreviewKeyEvent { event ->
+                        val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                        if (seeking && (ok || event.key == Key.Back)) {
+                            // On release: the press that confirms must not reach what is under it
+                            if (event.type == KeyEventType.KeyUp) endSeek(confirm = ok)
+                            return@onPreviewKeyEvent true
+                        }
                         val left = event.key == Key.DirectionLeft
                         val right = event.key == Key.DirectionRight
                         if (!left && !right) return@onPreviewKeyEvent false
                         if (event.type == KeyEventType.KeyDown) {
                             val multiplier = calculateSeekAccelerationMultiplier(event.nativeKeyEvent.repeatCount, duration)
-                            if (left) seekBy(-seekBack.inWholeMilliseconds * multiplier) else seekBy(seekForward.inWholeMilliseconds * multiplier)
+                            if (left) seekBy(-back * multiplier) else seekBy(forward * multiplier)
                         }
                         true
                     }.focusable(interactionSource = interaction),
@@ -615,15 +608,9 @@ private fun SeekRow(
                     Box(Modifier.offset(x = width * fraction - 0.75.dp).width(1.5.dp).height(barHeight + 4.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.7f)))
                 }
             }
-            // Platea: while moving along the bar, the frame at that point floats above it
-            if (trickplay != null && focused && seekPosition >= 0) {
-                val previewWidth = trickplay.previewWidth()
-                val x = (width * (shown.toFloat() / duration).coerceIn(0f, 1f) - previewWidth / 2).coerceIn(0.dp, (width - previewWidth).coerceAtLeast(0.dp))
-                TrickplayFrame(
-                    source = trickplay,
-                    positionMs = shown,
-                    modifier = Modifier.offset(x = x, y = -(TrickplayHeight / 2 + 30.dp)).wrapContentSize(unbounded = true),
-                )
+            // Where the film still is, while looking elsewhere
+            if (seeking) {
+                Box(Modifier.offset(x = width * (position.toFloat() / duration).coerceIn(0f, 1f) - 1.dp).width(2.dp).height(11.dp).background(Color.White))
             }
             val thumb = if (focused) 13.dp else 9.dp
             Box(
@@ -635,8 +622,23 @@ private fun SeekRow(
                     .background(Color.White),
             )
         }
-        Spacer(Modifier.width(6.dp))
-        Text("−" + timecode(duration - shown), style = PlateaType.Body.copy(fontWeight = FontWeight.SemiBold), color = PlateaColors.TextSecondary, modifier = Modifier.width(60.dp).padding(start = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp)) {
+            val style = PlateaType.Body.copy(fontWeight = FontWeight.SemiBold)
+            Text(timecode(shown), style = style, color = PlateaColors.Text)
+            Text(
+                if (seeking) stringResource(R.string.platea_seek_hint) else "",
+                style = style,
+                color = PlateaColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            val left = ((duration - shown) / player.playbackParameters.speed).toLong().coerceAtLeast(0)
+            Text(
+                "−" + timecode(duration - shown) + " · " + stringResource(R.string.ends_at, formatTime(context, LocalTime.now().plusSeconds(left / 1000))),
+                style = style,
+                color = PlateaColors.Text,
+            )
+        }
     }
 }
 
@@ -743,6 +745,7 @@ private fun Diagnostics(
     audio: MediaStream?,
     analyticsState: AnalyticsState,
     methodText: String?,
+    method: PlaybackPrediction.Method?,
     modifier: Modifier,
 ) {
     val mode = displayMode()
@@ -790,11 +793,19 @@ private fun Diagnostics(
                 .padding(horizontal = 13.dp, vertical = 12.dp),
     ) {
         Text(stringResource(R.string.platea_diag_title), style = PlateaType.Kicker, color = PlateaColors.TextMeta, modifier = Modifier.padding(bottom = 2.dp))
-        rows.forEach { (k, v) ->
+        rows.forEachIndexed { i, (k, v) ->
             Row {
                 Text(k, style = PlateaType.Meta.copy(fontSize = 9.5.sp), color = PlateaColors.TextTertiary, modifier = Modifier.width(85.dp))
-                Text(v, style = PlateaType.Meta.copy(fontSize = 9.5.sp), color = PlateaColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(v, style = PlateaType.Meta.copy(fontSize = 9.5.sp), color = if (i == 0) methodColor(method) else PlateaColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
+
+private fun methodColor(method: PlaybackPrediction.Method?): Color =
+    when (method) {
+        PlaybackPrediction.Method.DIRECT_PLAY -> PlateaColors.OkGreen
+        PlaybackPrediction.Method.REMUX -> PlateaColors.Gold
+        PlaybackPrediction.Method.TRANSCODE -> Color(0xFFF87171)
+        null -> PlateaColors.Text
+    }

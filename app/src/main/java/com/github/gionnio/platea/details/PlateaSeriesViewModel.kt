@@ -7,6 +7,7 @@ import com.github.gionnio.platea.R
 import com.github.gionnio.platea.data.ChosenStreams
 import com.github.gionnio.platea.data.ItemPlaybackRepository
 import com.github.gionnio.platea.data.model.BaseItem
+import com.github.gionnio.platea.data.model.Person
 import com.github.gionnio.platea.home.PlateaThemeSongs
 import com.github.gionnio.platea.home.ThemeRef
 import com.github.gionnio.platea.services.ImageUrlService
@@ -25,6 +26,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -56,16 +58,23 @@ data class PlateaSeriesState(
     val next: BaseItem? = null,
     val nextChosen: ChosenStreams? = null,
     val badges: List<String> = emptyList(),
-    val selectedSeason: Int = 0,
-    /** Episodes of the selected season; null while loading. */
+    /** Every episode, season after season (specials last); null while loading. */
     val episodes: List<BaseItem>? = null,
+    /** Selected episode, an index in [episodes]: its season is the selected one. */
+    val cursor: Int = 0,
+    val people: List<Person> = emptyList(),
     val theme: ThemeRef? = null,
     /** Episode whose audio and subtitles panel is open. */
     val tracksItem: BaseItem? = null,
     val tracksChosen: ChosenStreams? = null,
     /** Collections that contain the series. */
     val collections: List<BaseItem> = emptyList(),
-)
+) {
+    val selectedSeason: Int
+        get() = episodes?.getOrNull(cursor)?.data?.seasonId?.let { id -> seasons.indexOfFirst { it.id == id } } ?: -1
+
+    fun episodesOf(season: SeasonUi) = episodes.orEmpty().filter { it.data.seasonId == season.id }
+}
 
 /** Series page: series, seasons, the episode to resume, the episodes of one season, theme song. */
 @HiltViewModel(assistedFactory = PlateaSeriesViewModel.Factory::class)
@@ -101,7 +110,7 @@ class PlateaSeriesViewModel
 
         init {
             // Opened on one episode ("Vai all'episodio"): the cursor goes on it, as when coming back from it
-            focusEpisodeId?.let { focusMemory.remember("ep:$it") }
+            if (focusEpisodeId != null) focusMemory.remember("episodes")
             load(firstTime = true)
             // Reload when the server has recorded where playback stopped
             viewModelScope.launch { com.github.gionnio.platea.PlaybackEvents.stopped.drop(1).collect { load() } }
@@ -112,12 +121,14 @@ class PlateaSeriesViewModel
             if (firstTime) viewModelScope.launch(PlateaDispatchers.IO) { api.itemCollections(seriesId).let { c -> _state.update { it.copy(collections = c) } } }
             viewModelScope.launch(PlateaDispatchers.IO) {
                 runCatching {
+                    // A failed request ends up in onFailure below, not in the whole coroutine (it would close the app)
+                    coroutineScope {
                     val seriesDeferred = async { BaseItem(api.libraryApi.getItem(seriesId).content) }
                     val seasonsDeferred = async { api.showApi.getSeasons(seriesId, enableUserData = true).content.items }
                     val next = nextEpisode()
                     val series = seriesDeferred.await()
                     val seasons =
-                        seasonsDeferred.await().map { s ->
+                        seasonsDeferred.await().sortedBy { it.indexNumber == 0 }.map { s ->
                             SeasonUi(
                                 id = s.id,
                                 number = s.indexNumber,
@@ -125,24 +136,10 @@ class PlateaSeriesViewModel
                                     when (s.indexNumber) {
                                         0 -> context.getString(R.string.platea_specials)
                                         null -> s.name.orEmpty()
-                                        else -> context.getString(R.string.platea_season, s.indexNumber)
+                                        else -> s.indexNumber.toString()
                                     },
                                 played = s.userData?.played == true,
                             )
-                        }
-                    val focusSeason =
-                        if (firstTime && focusEpisodeId != null) {
-                            runCatching { api.libraryApi.getItem(focusEpisodeId).content.seasonId }.getOrNull()
-                        } else {
-                            null
-                        }
-                    val selected =
-                        if (firstTime) {
-                            seasons.indexOfFirst { it.id == focusSeason }.takeIf { it >= 0 }
-                                ?: seasons.indexOfFirst { it.id == next?.data?.seasonId }.takeIf { it >= 0 }
-                                ?: seasons.indexOfFirst { (it.number ?: 0) > 0 }.coerceAtLeast(0)
-                        } else {
-                            _state.value.selectedSeason.coerceAtMost((seasons.size - 1).coerceAtLeast(0))
                         }
                     _state.update {
                         it.copy(
@@ -152,14 +149,15 @@ class PlateaSeriesViewModel
                             seasons = seasons,
                             next = next,
                             badges = MediaBadges.of(context, next?.data),
-                            selectedSeason = selected,
                         )
                     }
                     next?.let { n -> _state.update { it.copy(nextChosen = chosenStreams(n)) } }
-                    seasons.getOrNull(selected)?.let { loadEpisodes(it, keep = !firstTime) }
+                    loadEpisodes(seasons)
                     if (firstTime) {
+                        _state.update { it.copy(people = series.data.people.orEmpty().map { p -> Person.fromDto(context, p, api) }) }
                         val theme = themeSongs.resolve(seriesId)
                         _state.update { it.copy(theme = theme) }
+                    }
                     }
                 }.onFailure { e ->
                     Timber.w(e, "Series %s", seriesId)
@@ -186,44 +184,69 @@ class PlateaSeriesViewModel
             return BaseItem(api.libraryApi.getItem(id).content)
         }
 
+        fun moveTo(index: Int) = _state.update { if (it.episodes != null && index in it.episodes.indices) it.copy(cursor = index) else it }
+
+        /** One episode back or forward, from the cursor itself: a key held down never loses a step. */
+        fun move(step: Int) = moveTo(_state.value.cursor + step)
+
+        /** Goes to a season: its next episode, or the first not watched, or the first. */
         fun selectSeason(index: Int) {
-            val season = _state.value.seasons.getOrNull(index) ?: return
-            if (index == _state.value.selectedSeason && _state.value.episodes != null) return
-            _state.update { it.copy(selectedSeason = index, episodes = null) }
-            loadEpisodes(season, keep = false)
+            val s = _state.value
+            val season = s.seasons.getOrNull(index) ?: return
+            val episodes = s.episodes ?: return
+            if (index == s.selectedSeason) return
+            val own = episodes.withIndex().filter { it.value.data.seasonId == season.id }
+            val target = own.firstOrNull { it.value.id == s.next?.id } ?: own.firstOrNull { !it.value.played } ?: own.firstOrNull() ?: return
+            moveTo(target.index)
         }
+
+        /** Set when the main button starts playback: on return the cursor follows the new next episode. */
+        private var followNext = false
 
         fun openCollection(collection: BaseItem) = navigationManager.navigateTo(Destination.MediaItem(collection.id, BaseItemKind.BOX_SET))
 
+        /** All the episodes in one list, so the row goes on from one season to the next. */
         private fun loadEpisodes(
-            season: SeasonUi,
-            keep: Boolean,
+            seasons: List<SeasonUi>,
         ) {
             episodesJob?.cancel()
-            if (!keep) _state.update { it.copy(episodes = null) }
             episodesJob =
                 viewModelScope.launch(PlateaDispatchers.IO) {
                     runCatching {
+                        val order = seasons.withIndex().associate { it.value.id to it.index }
                         api.showApi
                             .getEpisodes(
                                 seriesId,
-                                seasonId = season.id,
                                 fields = listOf(ItemFields.OVERVIEW, ItemFields.PRIMARY_IMAGE_ASPECT_RATIO),
                                 enableUserData = true,
                             ).content.items
+                            .filter { it.seasonId in order }
+                            .distinctBy { it.id }
+                            .sortedBy { order.getValue(it.seasonId!!) }
                             .map { BaseItem(it) }
                     }.onSuccess { list ->
-                        if (_state.value.seasons.getOrNull(_state.value.selectedSeason)?.id == season.id) {
-                            _state.update { it.copy(episodes = list) }
+                        val follow = followNext
+                        followNext = false
+                        _state.update { s ->
+                            val wanted =
+                                when {
+                                    s.episodes == null && focusEpisodeId != null -> focusEpisodeId
+                                    s.episodes == null || follow -> s.next?.id
+                                    else -> s.episodes.getOrNull(s.cursor)?.id
+                                }
+                            val index = list.indexOfFirst { it.id == wanted }.takeIf { it >= 0 } ?: list.indexOfFirst { !it.played }.coerceAtLeast(0)
+                            s.copy(episodes = list, cursor = index)
                         }
-                    }.onFailure { Timber.w(it, "Episodes of %s", season.id) }
+                    }.onFailure { Timber.w(it, "Episodes of %s", seriesId) }
                 }
         }
 
         fun play(
             item: BaseItem,
             fromStart: Boolean = false,
+            fromButton: Boolean = false,
         ) {
+            followNext = fromButton
             themeSongs.stopNow()
             navigationManager.navigateTo(Destination.Playback(item.id, if (fromStart) 0 else item.resumeMs))
         }
@@ -296,11 +319,11 @@ class PlateaSeriesViewModel
 
         // --- Formatting ---
 
-        fun backdrop(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 1920)
+        fun backdrop(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 1280)
 
         fun logo(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.LOGO)
 
-        fun still(episode: BaseItem) = imageUrlService.getItemImageUrl(episode, ImageType.PRIMARY, fillWidth = 480, useSeriesForPrimary = false)
+        fun still(episode: BaseItem) = imageUrlService.getItemImageUrl(episode, ImageType.PRIMARY, fillWidth = 726, useSeriesForPrimary = false)
 
         /** "S2:E5" */
         fun code(episode: BaseItem) = "S${episode.data.parentIndexNumber ?: 0}:E${episode.data.indexNumber ?: 0}"
@@ -310,6 +333,15 @@ class PlateaSeriesViewModel
             val position = item.data.userData?.playbackPositionTicks ?: 0
             return duration((runtime - position).coerceAtLeast(0))
         }
+
+        /** Minutes to the end of an episode, from where it was left. */
+        fun minutesLeft(episode: BaseItem): Int? {
+            val runtime = episode.data.runTimeTicks?.takeIf { it > 0 } ?: return null
+            val position = if (episode.played) 0 else episode.data.userData?.playbackPositionTicks ?: 0
+            return ((runtime - position).coerceAtLeast(0) / 600_000_000L).toInt()
+        }
+
+        fun openPerson(person: Person) = navigationManager.navigateTo(Destination.MediaItem(person.id, BaseItemKind.PERSON))
 
         fun episodeMeta(episode: BaseItem): String {
             val runtime = episode.data.runTimeTicks?.takeIf { it > 0 }
@@ -338,6 +370,7 @@ class PlateaSeriesViewModel
                 seasonCount.takeIf { it > 0 }?.let { context.resources.getQuantityString(R.plurals.platea_seasons, it, it) },
                 series.data.genres?.take(2)?.joinToString(", ")?.takeIf { it.isNotBlank() },
                 series.data.officialRating?.substringAfter('-'),
+                series.data.communityRating?.let { "★ " + String.format(java.util.Locale.ITALY, "%.1f", it) },
             )
         }
 

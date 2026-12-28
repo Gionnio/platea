@@ -4,11 +4,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -16,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -33,20 +41,14 @@ class TrickplaySource(
     val sheetUrl: (Int) -> String,
 )
 
-/** Height of the preview frame above the seek bar. */
-val TrickplayHeight: Dp = 150.dp
-
-fun TrickplaySource.previewWidth(): Dp = TrickplayHeight * (info.width.toFloat() / info.height.coerceAtLeast(1))
-
-/**
- * The frame at [positionMs], cut out of its trickplay sheet: shown above the seek bar while the user moves along
- * it, so the place to jump to is visible before the jump.
- */
+/** The frame at [positionMs], cut out of its trickplay sheet. */
 @Composable
 fun TrickplayFrame(
     source: TrickplaySource,
     positionMs: Long,
+    width: Dp,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
 ) {
     val info = source.info
     val tile = TrickplayTiles.at(positionMs, info.interval, info.tileWidth, info.tileHeight, info.thumbnailCount) ?: return
@@ -61,21 +63,50 @@ fun TrickplayFrame(
                 .build()
         }
     val painter = rememberAsyncImagePainter(model = request, contentScale = ContentScale.None)
-    val width = source.previewWidth()
+    val height = width * (info.height.toFloat() / info.width.coerceAtLeast(1))
     val scale = with(LocalDensity.current) { width.toPx() / info.width }
     Box(
         modifier
-            .size(width, TrickplayHeight)
+            .size(width, height)
             .clip(RoundedCornerShape(8.dp))
             .background(Color.Black)
-            .border(BorderStroke(1.5.dp, PlateaColors.Gold.copy(alpha = 0.85f)), RoundedCornerShape(8.dp)),
+            .then(if (selected) Modifier.border(BorderStroke(2.5.dp, PlateaColors.Text), RoundedCornerShape(8.dp)) else Modifier),
     ) {
-        Canvas(Modifier.size(width, TrickplayHeight)) {
+        Canvas(Modifier.size(width, height)) {
             scale(scale, scale, pivot = Offset.Zero) {
                 translate(left = -tile.column.toFloat() * info.width, top = -tile.row.toFloat() * info.height) {
                     with(painter) {
                         draw(Size(info.width * info.tileWidth.toFloat(), info.height * info.tileHeight.toFloat()))
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The frames around [positionMs], the one to jump to larger in the middle: shown while looking for a scene. */
+@Composable
+fun TrickplayStrip(
+    source: TrickplaySource,
+    positionMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val interval = source.info.interval.toLong().coerceAtLeast(1)
+    val index = positionMs / interval
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.Bottom,
+        modifier = modifier.requiredWidth(1200.dp),
+    ) {
+        for (i in index - 4..index + 4) {
+            val selected = i == index
+            val width = if (selected) 212.dp else 118.dp
+            key(i) {
+                // Past either end: an empty place keeps the chosen frame in the middle
+                if (i < 0 || i >= source.info.thumbnailCount) {
+                    Spacer(Modifier.width(width))
+                } else {
+                    TrickplayFrame(source, i * interval, width, Modifier.graphicsLayer { alpha = if (selected) 1f else 0.75f }, selected = selected)
                 }
             }
         }

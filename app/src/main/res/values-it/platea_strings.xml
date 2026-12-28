@@ -14,10 +14,10 @@
     <string name="platea_row_recent_series">Aggiunti di recente · Serie TV</string>
     <string name="platea_row_top_rated">I più votati che non hai visto</string>
     <string name="platea_row_sagas">Saghe</string>
-    <string name="platea_featured_next_episode">PROSSIMO EPISODIO</string>
-    <string name="platea_featured_new_series">NUOVA SERIE · %1$d EPISODI</string>
-    <string name="platea_featured_new_movie">NOVITÀ</string>
-    <string name="platea_featured_top">TRA I PIÙ VOTATI</string>
+    <string name="platea_featured_next_episode">Prossimo episodio</string>
+    <string name="platea_featured_new_series">Nuova serie · %1$d episodi</string>
+    <string name="platea_featured_new_movie">Novità</string>
+    <string name="platea_featured_top">Tra i più votati</string>
     <string name="platea_play_episode">Riproduci %1$s</string>
     <string name="platea_series">Serie</string>
     <string name="platea_start">Inizia</string>
@@ -276,4 +276,24 @@
     <string name="platea_subtitles_to_server">Questi sottotitoli non si possono riprodurre direttamente: il server sta riconfezionando il file</string>
     <string name="platea_audio_unavailable">Questa traccia audio non si può riprodurre direttamente su questo dispositivo</string>
     <string name="platea_subtitles_unavailable">Questi sottotitoli non si possono riprodurre direttamente su questo dispositivo</string>
+    <string name="platea_row_featured">In primo piano</string>
+    <string name="platea_next_episode">Prossimo episodio</string>
+    <string name="platea_to_watch">%1$d da vedere</string>
+    <string name="platea_ok_open">OK Apri</string>
+    <string name="platea_ok_play">OK Riproduci</string>
+    <string name="platea_ok_resume">OK Riprendi</string>
+    <string name="platea_genre_title">Genere</string>
+    <string name="platea_position">%1$d di %2$d</string>
+    <string name="platea_next_code">Prossimo: %1$s</string>
+    <string name="platea_seasons_title">Stagione</string>
+    <string name="platea_all_seen">tutti visti</string>
+    <string name="platea_seen_count">%1$d visti</string>
+    <string name="platea_seek_hint">OK per andare qui · Indietro per annullare</string>
+    <string name="platea_audio_short">Audio</string>
+    <string name="platea_subtitles_short">Sottotitoli</string>
+    <string name="platea_tech_sheet_title">Scheda tecnica</string>
+    <plurals name="platea_episodes">
+        <item quantity="one">%1$d episodio</item>
+        <item quantity="other">%1$d episodi</item>
+    </plurals>
 </resources>

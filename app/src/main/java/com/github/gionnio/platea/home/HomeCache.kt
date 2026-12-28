@@ -10,7 +10,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Last home of each user, saved on the device (files/platea/home-<user>.json) and shown at the next start
+ * Last home of each user, saved on the device (files/platea/home2-<user>.json) and shown at the next start
  * while the server is queried. Only titles, texts and image URLs: images use Coil's cache.
  */
 @Singleton
@@ -26,7 +26,7 @@ class HomeCache
                 classDiscriminator = "#class"
             }
 
-        private fun file(userId: UUID) = File(context.filesDir, "platea/home-$userId.json")
+        private fun file(userId: UUID) = File(context.filesDir, "platea/home2-$userId.json")
 
         fun read(userId: UUID): HomeSnapshot? =
             runCatching {

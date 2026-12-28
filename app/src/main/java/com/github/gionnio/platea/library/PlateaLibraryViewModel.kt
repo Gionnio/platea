@@ -23,12 +23,14 @@ import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.genreApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.api.client.extensions.showApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ImageType
@@ -61,6 +63,12 @@ enum class LibrarySort(
     RATING(R.string.platea_sort_rating, ItemSortBy.COMMUNITY_RATING, SortOrder.DESCENDING),
 }
 
+/** A genre and how many titles of the library have it (null when the server does not say). */
+data class GenreUi(
+    val name: String,
+    val count: Int?,
+)
+
 data class PlateaLibraryState(
     val title: String = "",
     val libraries: List<NavLibrary> = emptyList(),
@@ -68,10 +76,14 @@ data class PlateaLibraryState(
     val filter: LibraryFilter = LibraryFilter.ALL,
     val sort: LibrarySort = LibrarySort.ADDED,
     val genre: String? = null,
-    val genres: List<String> = emptyList(),
+    val genres: List<GenreUi> = emptyList(),
     val items: List<BaseItem> = emptyList(),
     val total: Int? = null,
     val loading: Boolean = true,
+    /** Title under the cursor: shown in the band at the top. */
+    val selected: BaseItem? = null,
+    /** What the list does not say about [selected]: next episode, titles of a collection. */
+    val selectedNote: String? = null,
     /** The server did not answer and there is nothing to show. */
     val error: String? = null,
 )
@@ -139,9 +151,9 @@ class PlateaLibraryViewModel
                 if (!isFolders && !isCollections) runCatching {
                     val genres =
                         api.genreApi
-                            .getGenres(parentId = libraryId, userId = user.id, includeItemTypes = listOf(kind))
+                            .getGenres(parentId = libraryId, userId = user.id, includeItemTypes = listOf(kind), fields = listOf(ItemFields.ITEM_COUNTS))
                             .content.items
-                            .mapNotNull { it.name }
+                            .mapNotNull { g -> g.name?.let { GenreUi(it, (if (isSeries) g.seriesCount else g.movieCount)?.takeIf { n -> n > 0 }) } }
                     _state.update { it.copy(genres = genres) }
                 }.onFailure { Timber.w(it, "Genres") }
             }
@@ -172,7 +184,7 @@ class PlateaLibraryViewModel
         fun onVisible(lastIndex: Int) {
             val s = _state.value
             val total = s.total ?: return
-            if (!s.loading && s.items.size < total && lastIndex >= s.items.size - PAGE / 3) loadPage(s.items.size)
+            if (!s.loading && s.sort != LibrarySort.TITLE && s.items.size < total && lastIndex >= s.items.size - PAGE / 3) loadPage(s.items.size)
         }
 
         /** Back from a details page or the player: watched marks and progress may have changed. */
@@ -188,8 +200,90 @@ class PlateaLibraryViewModel
 
         fun retry() = reload()
 
+        private var noteJob: Job? = null
+        private val notes = mutableMapOf<UUID, String>()
+
+        /** The cursor moved: the band follows at once, the extra note once it stops. */
+        fun select(item: BaseItem) {
+            if (_state.value.selected?.id == item.id) return
+            _state.update { it.copy(selected = item, selectedNote = notes[item.id]) }
+            noteJob?.cancel()
+            if (item.id in notes || (item.type != BaseItemKind.SERIES && item.type != BaseItemKind.BOX_SET)) return
+            noteJob =
+                viewModelScope.launch(PlateaDispatchers.IO) {
+                    delay(350)
+                    runCatching { if (item.type == BaseItemKind.SERIES) nextCode(item.id) else collectionNote(item.id) }
+                        .onSuccess { note ->
+                            if (note != null) {
+                                notes[item.id] = note
+                                _state.update { if (it.selected?.id == item.id) it.copy(selectedNote = note) else it }
+                            }
+                        }.onFailure { Timber.w(it, "Note of %s", item.id) }
+                }
+        }
+
+        private suspend fun nextCode(seriesId: UUID): String? =
+            api.showApi
+                .getNextUp(seriesId = seriesId, limit = 1, enableResumable = true)
+                .content.items
+                .firstOrNull()
+                ?.let { context.getString(R.string.platea_next_code, "S${it.parentIndexNumber ?: 0}:E${it.indexNumber ?: 0}") }
+
+        private suspend fun collectionNote(id: UUID): String? {
+            val items =
+                api.libraryApi
+                    .getItems(GetItemsRequest(userId = serverRepository.currentUser?.id, parentId = id, enableUserData = true))
+                    .content.items
+            if (items.isEmpty()) return null
+            val years = items.mapNotNull { it.productionYear }
+            return listOfNotNull(
+                context.resources.getQuantityString(R.plurals.platea_items_count, items.size, items.size),
+                context.getString(R.string.platea_seen_count, items.count { it.userData?.played == true }),
+                years.takeIf { it.isNotEmpty() }?.let { if (it.min() == it.max()) "${it.min()}" else "${it.min()}–${it.max()}" },
+            ).joinToString(" · ")
+        }
+
+        fun backdrop(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 1280)
+
+        fun logo(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.LOGO)
+
+        /** "2017 · 2 h 43 min · Fantascienza · ★ 8,0" */
+        fun meta(item: BaseItem): String {
+            val d = item.data
+            val rating = d.communityRating?.let { "★ " + String.format(java.util.Locale.ITALY, "%.1f", it) }
+            return when (item.type) {
+                BaseItemKind.SERIES ->
+                    listOfNotNull(
+                        d.productionYear?.toString(),
+                        d.childCount?.takeIf { it > 0 }?.let { context.resources.getQuantityString(R.plurals.platea_seasons, it, it) },
+                        rating,
+                        d.userData?.unplayedItemCount?.takeIf { it > 0 }?.let { context.getString(R.string.platea_to_watch, it) },
+                    )
+                BaseItemKind.BOX_SET -> emptyList()
+                else ->
+                    listOfNotNull(
+                        d.productionYear?.toString(),
+                        d.runTimeTicks?.takeIf { it > 0 }?.let { duration(it) },
+                        d.genres?.take(2)?.joinToString(", ")?.takeIf { it.isNotBlank() },
+                        rating,
+                        if (item.resumeMs > 0 && !item.played) context.getString(R.string.platea_time_left, duration((d.runTimeTicks ?: 0) - item.resumeMs * 10_000)) else null,
+                    )
+            }.joinToString(" · ")
+        }
+
+        /** Minutes to the end, for movies. */
+        fun minutesLeft(item: BaseItem): Int? =
+            item.data.runTimeTicks
+                ?.takeIf { item.type == BaseItemKind.MOVIE && it > 0 }
+                ?.let { ((it - (if (item.played) 0 else item.resumeMs * 10_000)) / 600_000_000L).toInt() }
+
+        private fun duration(ticks: Long): String {
+            val total = (ticks.coerceAtLeast(0) / 600_000_000L).toInt()
+            return if (total >= 60) "${total / 60} h ${total % 60} min" else "$total min"
+        }
+
         private fun reload() {
-            _state.update { it.copy(items = emptyList(), total = null) }
+            _state.update { it.copy(items = emptyList(), total = null, selected = null, selectedNote = null) }
             viewModelScope.launch { gridState.scrollToItem(0) }
             loadPage(0)
         }
@@ -202,10 +296,23 @@ class PlateaLibraryViewModel
                     runCatching { fetch(start, PAGE) }
                         .onSuccess { (items, total) ->
                             _state.update { it.copy(items = (if (start == 0) items else it.items + items).distinctBy { item -> item.id }, total = total, loading = false, error = null) }
+                            // By title: the whole list, so the letters at the side reach every title
+                            if (_state.value.sort == LibrarySort.TITLE && !isFolders && _state.value.items.size < total) loadRest()
                         }.onFailure { e ->
                             Timber.w(e, "Library page %d", start)
                             _state.update { s -> s.copy(loading = false, error = if (s.items.isEmpty()) e.localizedMessage ?: e.javaClass.simpleName else null) }
                         }
+                }
+        }
+
+        private fun loadRest() {
+            val from = _state.value.items.size
+            val total = _state.value.total ?: return
+            pageJob =
+                viewModelScope.launch(PlateaDispatchers.IO) {
+                    runCatching { fetch(from, total - from) }
+                        .onSuccess { (items, _) -> _state.update { it.copy(items = (it.items + items).distinctBy { item -> item.id }) } }
+                        .onFailure { Timber.w(it, "Rest of the library") }
                 }
         }
 
@@ -240,7 +347,7 @@ class PlateaLibraryViewModel
                                     LibraryFilter.COLLECTIONS -> null
                                 },
                             genres = s.genre?.takeIf { !collectionsView }?.let { listOf(it) },
-                            fields = listOf(ItemFields.PRIMARY_IMAGE_ASPECT_RATIO),
+                            fields = listOf(ItemFields.PRIMARY_IMAGE_ASPECT_RATIO, ItemFields.SORT_NAME, ItemFields.GENRES, ItemFields.CHILD_COUNT),
                             enableUserData = true,
                             startIndex = start,
                             limit = limit,
@@ -294,3 +401,13 @@ class PlateaLibraryViewModel
             private const val PAGE = 120
         }
     }
+
+/** Letter a title is filed under: its sort name's initial without accents, '#' for anything else. */
+internal fun initialOf(sortName: String): Char {
+    val c =
+        java.text.Normalizer
+            .normalize(sortName.trim(), java.text.Normalizer.Form.NFD)
+            .firstOrNull()
+            ?.uppercaseChar() ?: '#'
+    return if (c in 'A'..'Z') c else '#'
+}

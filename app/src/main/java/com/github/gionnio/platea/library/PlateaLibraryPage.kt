@@ -1,8 +1,14 @@
 package com.github.gionnio.platea.library
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,31 +30,51 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.tv.material3.Border
@@ -60,15 +85,24 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.gionnio.platea.R
 import com.github.gionnio.platea.data.model.BaseItem
-import com.github.gionnio.platea.ui.nav.Destination
+import com.github.gionnio.platea.details.collectionTitle
 import com.github.gionnio.platea.home.TopBar
 import com.github.gionnio.platea.ui.PlateaError
 import com.github.gionnio.platea.ui.components.ActionMenu
+import com.github.gionnio.platea.ui.components.Ambient
+import com.github.gionnio.platea.ui.components.LogoOrTitle
 import com.github.gionnio.platea.ui.components.MenuAction
+import com.github.gionnio.platea.ui.components.currentMinute
+import com.github.gionnio.platea.ui.components.endTime
+import com.github.gionnio.platea.ui.components.sized
+import com.github.gionnio.platea.ui.components.stripKeys
+import com.github.gionnio.platea.ui.components.withMarks
+import com.github.gionnio.platea.ui.nav.Destination
 import com.github.gionnio.platea.ui.restoreFocus
 import com.github.gionnio.platea.ui.theme.PlateaColors
 import com.github.gionnio.platea.ui.theme.PlateaDimens
 import com.github.gionnio.platea.ui.theme.PlateaType
+import kotlinx.coroutines.launch
 
 /** Platea movie / TV library: same top bar as the home, filters, genre, sort and a poster grid. */
 @Composable
@@ -91,7 +125,47 @@ fun PlateaLibraryPage(
     var menuFor by remember { mutableStateOf<BaseItem?>(null) }
     var showGenres by remember { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize().background(PlateaColors.Ground)) {
+    var gridFocused by remember { mutableStateOf(false) }
+    val selected = state.selected?.takeIf { gridFocused && !viewModel.isFolders }
+
+    Box(modifier.fillMaxSize().background(PlateaColors.Ground)) {
+    if (!viewModel.isFolders) {
+        // Picture of the title under the cursor, behind the top of the page
+        val picture = selected?.let { viewModel.backdrop(it) }
+        Ambient(picture)
+        Crossfade(picture, animationSpec = tween(300), label = "band", modifier = Modifier.align(Alignment.TopEnd)) { url ->
+            Box(Modifier.width(560.dp).height(230.dp)) {
+                if (url != null) {
+                    AsyncImage(
+                        sized(url, 560.dp, 315.dp),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        // Faded on the left and at the bottom, whatever the colour behind it
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    // The clock and the filters stay readable on a white picture too
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            0f to PlateaColors.Ground.copy(alpha = 0.7f),
+                                            0.35f to PlateaColors.Ground.copy(alpha = 0.15f),
+                                            0.55f to PlateaColors.Ground.copy(alpha = 0.3f),
+                                            0.8f to PlateaColors.Ground.copy(alpha = 0.75f),
+                                        ),
+                                    )
+                                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.45f to Color.Black), blendMode = BlendMode.DstIn)
+                                    drawRect(Brush.verticalGradient(0.5f to Color.Black, 0.95f to Color.Transparent), blendMode = BlendMode.DstIn)
+                                },
+                    )
+                }
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
         TopBar(
             libraries = state.libraries,
             userInitial = state.userInitial,
@@ -99,8 +173,9 @@ fun PlateaLibraryPage(
             selectedId = viewModel.libraryId,
             onHome = viewModel::home,
         )
-        // Title and count
-        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, top = 16.dp)) {
+        if (!viewModel.isFolders) {
+            Band(state, selected, viewModel)
+        } else Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, top = 16.dp)) {
             Text(state.title, style = PlateaType.HeroTitle.copy(fontSize = 22.sp), color = PlateaColors.Text)
             state.total?.let {
                 Spacer(Modifier.width(10.dp))
@@ -128,9 +203,16 @@ fun PlateaLibraryPage(
                     Chip(state.genre ?: stringResource(R.string.platea_genre_all), selected = state.genre != null, trailing = "▾") { showGenres = true }
                 }
                 Chip(stringResource(R.string.platea_sort, stringResource(state.sort.label)), selected = false) { viewModel.nextSort() }
+                if (selected != null && state.total != null) {
+                    val index = state.items.indexOfFirst { it.id == selected.id } + 1
+                    Text(stringResource(R.string.platea_position, index, state.total ?: 0), style = PlateaType.Nav, color = PlateaColors.TextSecondary, modifier = Modifier.padding(start = 6.dp))
+                }
             }
         }
-        Grid(state, viewModel, memory, onLongClick = { menuFor = it })
+        Box(Modifier.fillMaxSize().onFocusChanged { gridFocused = it.hasFocus }) {
+            Grid(state, viewModel, memory, onLongClick = { menuFor = it })
+        }
+    }
     }
 
     if (showGenres) {
@@ -163,6 +245,7 @@ fun PlateaLibraryPage(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Grid(
     state: PlateaLibraryState,
@@ -187,13 +270,52 @@ private fun Grid(
     LaunchedEffect(Unit) {
         if (!viewModel.initialFocusDone && !memory.restoring) {
             // The first poster is attached only after the grid's first layout
-            for (attempt in 1..10) {
-                if (runCatching { first.requestFocus() }.isSuccess) break
+            for (attempt in 1..30) {
+                if (runCatching { first.requestFocus() }.getOrDefault(false)) break
                 kotlinx.coroutines.delay(50)
             }
         }
         viewModel.initialFocusDone = true
     }
+    val scope = rememberCoroutineScope()
+    // Letters at the side: only by title, once the whole list is here
+    val letters =
+        remember(state.items, state.sort, state.total) {
+            if (state.sort == LibrarySort.TITLE && !viewModel.isFolders && state.items.size == state.total) {
+                state.items.withIndex().groupBy({ initialOf(it.value.sortName) }, { it.index }).mapValues { it.value.first() }
+            } else {
+                emptyMap()
+            }
+        }
+    var jump by remember { mutableIntStateOf(-1) }
+    val jumpFocus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+    if (letters.size > 1) {
+        Letters(
+            letters = letters.keys.toList(),
+            current = state.selected?.let { initialOf(it.sortName) },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 14.dp),
+            onStep = { step ->
+                val all = letters.keys.toList()
+                val here = viewModel.state.value.selected?.let { all.indexOf(initialOf(it.sortName)) } ?: 0
+                val index = letters.getValue(all[(here + step).coerceIn(0, all.lastIndex)])
+                viewModel.select(state.items[index])
+                scope.launch { gridState.scrollToItem(index) }
+            },
+            onLeave = {
+                val index = state.items.indexOfFirst { it.id == viewModel.state.value.selected?.id }.coerceAtLeast(0)
+                jump = index
+                scope.launch {
+                    gridState.scrollToItem(index)
+                    for (attempt in 1..10) {
+                        withFrameNanos { }
+                        if (runCatching { jumpFocus.requestFocus() }.getOrDefault(false)) break
+                    }
+                }
+            },
+        )
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides if (viewModel.isFolders) LocalBringIntoViewSpec.current else RowAtTop) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (viewModel.isFolders) 4 else 7),
         state = gridState,
@@ -201,10 +323,13 @@ private fun Grid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         // No focusRestorer here: it redirected the focus given back to the opened poster towards the first one
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
     ) {
         itemsIndexed(state.items, key = { _, it -> it.id }) { i, item ->
-            val focusModifier = Modifier.then(if (i == 0) Modifier.focusRequester(first) else Modifier).restoreFocus(memory, "item:${item.id}")
+            val focusModifier = Modifier.then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                    .then(if (i == jump) Modifier.focusRequester(jumpFocus) else Modifier)
+                    .restoreFocus(memory, "item:${item.id}")
+                    .onFocusChanged { if (it.isFocused) viewModel.select(item) }
             val onClick = {
                 memory.remember("item:${item.id}")
                 viewModel.open(item)
@@ -222,6 +347,91 @@ private fun Grid(
                     onClick = onClick,
                 )
             }
+        }
+    }
+    }
+    }
+}
+
+/** The row under the cursor always scrolls to the top, right below the filters. */
+@OptIn(ExperimentalFoundationApi::class)
+private val RowAtTop =
+    object : BringIntoViewSpec {
+        override fun calculateScrollDistance(
+            offset: Float,
+            size: Float,
+            containerSize: Float,
+        ): Float = offset - 0.02f * containerSize
+    }
+
+/** Title under the cursor (logo, details), or the name of the library while the cursor is elsewhere. */
+@Composable
+private fun Band(
+    state: PlateaLibraryState,
+    selected: BaseItem?,
+    viewModel: PlateaLibraryViewModel,
+) {
+    Column(
+        verticalArrangement = Arrangement.Bottom,
+        modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, top = 8.dp).width(600.dp).height(88.dp),
+    ) {
+        if (selected == null) {
+            Text(state.title, style = PlateaType.HeroTitle.copy(fontSize = 24.sp), color = PlateaColors.Text)
+            Text(state.total?.let(viewModel::countLabel).orEmpty(), style = PlateaType.Meta, color = PlateaColors.TextSecondary, modifier = Modifier.padding(top = 4.dp))
+        } else {
+            LogoOrTitle(viewModel.logo(selected), selected.collectionTitle(), maxWidth = 230.dp, height = 46.dp)
+            val ends = viewModel.minutesLeft(selected)?.let { stringResource(R.string.ends_at, endTime(currentMinute(), it)) }
+            Text(
+                withMarks(listOfNotNull(viewModel.meta(selected).ifBlank { null }, state.selectedNote, ends).joinToString(" · ")),
+                style = PlateaType.Meta,
+                color = PlateaColors.TextCard,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+/** Jump by initial: up and down move the grid from letter to letter, left or OK go back to the posters. */
+@Composable
+private fun Letters(
+    letters: List<Char>,
+    current: Char?,
+    modifier: Modifier,
+    onStep: (Int) -> Unit,
+    onLeave: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val index = letters.indexOf(current).coerceAtLeast(0)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly,
+        modifier =
+            modifier
+                .width(24.dp)
+                .fillMaxHeight()
+                .onFocusChanged { focused = it.isFocused }
+                .stripKeys(
+                    onMove = { key ->
+                        when (key) {
+                            Key.DirectionUp -> onStep(-1)
+                            Key.DirectionDown -> onStep(1)
+                            Key.DirectionLeft -> onLeave()
+                        }
+                        true
+                    },
+                    onClick = onLeave,
+                ).focusable(),
+    ) {
+        letters.forEachIndexed { i, letter ->
+            val here = i == index
+            Text(
+                letter.toString(),
+                style = PlateaType.CardSub.copy(fontSize = if (here && focused) 11.sp else 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                color = if (here && focused) PlateaColors.Ground else if (here) PlateaColors.Gold else PlateaColors.TextMeta,
+                modifier = Modifier.width(18.dp).then(if (here && focused) Modifier.background(PlateaColors.Text, CircleShape) else Modifier),
+            )
         }
     }
 }
@@ -370,7 +580,7 @@ private fun Chip(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors =
             ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
+                containerColor = PlateaColors.Ground.copy(alpha = 0.45f),
                 contentColor = if (selected) PlateaColors.Gold else PlateaColors.TextSecondary,
                 focusedContainerColor = PlateaColors.Text,
                 focusedContentColor = PlateaColors.Ground,
@@ -393,48 +603,56 @@ private fun Chip(
     }
 }
 
+/** Genres in a panel at the right edge, each with its number of titles. */
 @Composable
 private fun GenrePicker(
-    genres: List<String>,
+    genres: List<GenreUi>,
     selected: String?,
     onPick: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        val options = listOf<String?>(null) + genres
-        val start = options.indexOf(selected).coerceAtLeast(0)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val options = listOf<GenreUi?>(null) + genres
+        val start = options.indexOfFirst { it?.name == selected }.coerceAtLeast(0)
         val focus = remember { FocusRequester() }
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(14.dp),
-            modifier =
+        val listState = rememberLazyListState((start - 4).coerceAtLeast(0))
+        Box(Modifier.fillMaxSize()) {
+            Column(
                 Modifier
-                    .width(300.dp)
-                    .heightIn(max = 420.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(PlateaColors.Surface)
-                    .border(BorderStroke(0.5.dp, PlateaColors.Avatar), RoundedCornerShape(10.dp)),
-        ) {
-            itemsIndexed(options) { i, genre ->
-                val isSelected = genre == selected
-                Surface(
-                    onClick = { onPick(genre) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PlateaDimens.ButtonRadius)),
-                    colors =
-                        ClickableSurfaceDefaults.colors(
-                            containerColor = Color.Transparent,
-                            contentColor = if (isSelected) PlateaColors.Gold else PlateaColors.Text,
-                            focusedContainerColor = PlateaColors.Text,
-                            focusedContentColor = PlateaColors.Ground,
-                        ),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-                    modifier = Modifier.fillMaxWidth().then(if (i == start) Modifier.focusRequester(focus) else Modifier),
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(290.dp)
+                    .background(PlateaColors.Surface.copy(alpha = 0.97f))
+                    .padding(start = 22.dp, end = 22.dp, top = PlateaDimens.SafeTop),
+            ) {
+                Text(stringResource(R.string.platea_genre_title), style = PlateaType.RowTitle.copy(fontSize = 16.sp), color = PlateaColors.Text, modifier = Modifier.padding(start = 14.dp, bottom = 10.dp))
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(bottom = PlateaDimens.SafeTop),
+                    modifier = Modifier.onPreviewKeyEvent { if (it.key == Key.DirectionLeft && it.type == KeyEventType.KeyDown) { onDismiss(); true } else false },
                 ) {
-                    Text(
-                        genre ?: stringResource(R.string.platea_genre_all),
-                        style = PlateaType.CardTitle.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                    itemsIndexed(options) { i, genre ->
+                        val isSelected = genre?.name == selected
+                        Surface(
+                            onClick = { onPick(genre?.name) },
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                            colors =
+                                ClickableSurfaceDefaults.colors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = if (isSelected) PlateaColors.Gold else PlateaColors.Text,
+                                    focusedContainerColor = PlateaColors.Text,
+                                    focusedContentColor = PlateaColors.Ground,
+                                ),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                            modifier = Modifier.fillMaxWidth().then(if (i == start) Modifier.focusRequester(focus) else Modifier),
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                                Text(genre?.name ?: stringResource(R.string.platea_genre_all), style = PlateaType.CardTitle.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                genre?.count?.let { Text(it.toString(), style = PlateaType.CardTitle) }
+                            }
+                        }
+                    }
                 }
             }
         }

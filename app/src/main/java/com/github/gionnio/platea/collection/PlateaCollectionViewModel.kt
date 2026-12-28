@@ -20,6 +20,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -81,11 +82,14 @@ class PlateaCollectionViewModel
         fun load() {
             viewModelScope.launch(PlateaDispatchers.IO) {
                 runCatching {
+                    // A failed request ends up in onFailure below, not in the whole coroutine (it would close the app)
+                    coroutineScope {
                     val collection = async { BaseItem(api.libraryApi.getItem(collectionId).content) }
                     val items = items()
                     val c = collection.await()
                     val next = items.firstOrNull { it.resumeMs > 0 && !it.played } ?: items.firstOrNull { !it.played } ?: items.firstOrNull()
                     _state.update { it.copy(collection = c, items = items, next = next, meta = meta(items), loading = false, error = null) }
+                    }
                 }.onFailure { e ->
                     Timber.w(e, "Collection %s", collectionId)
                     _state.update { it.copy(loading = false, error = if (it.collection == null) e.message ?: e.javaClass.simpleName else null) }

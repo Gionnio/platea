@@ -29,7 +29,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import timber.log.Timber
 
 data class PlateaMovieState(
@@ -42,6 +45,8 @@ data class PlateaMovieState(
     val people: List<Person> = emptyList(),
     /** Collections that contain the movie (sagas). */
     val collections: List<BaseItem> = emptyList(),
+    /** Titles of the first collection, in release order. */
+    val saga: List<BaseItem> = emptyList(),
 )
 
 /**
@@ -87,7 +92,11 @@ class PlateaMovieViewModel
                         // Cast from the data the movie already carries: no request per person
                         _state.update { it.copy(people = movie.data.people.orEmpty().map { p -> Person.fromDto(context, p, api) }) }
                         // Only trailers stored on the server: online ones would open another app
-                        launch { api.itemCollections(movieId).let { c -> _state.update { it.copy(collections = c) } } }
+                        launch {
+                            val collections = api.itemCollections(movieId)
+                            _state.update { it.copy(collections = collections) }
+                            collections.firstOrNull()?.let { c -> loadSaga(c.id) }
+                        }
                         launch { runCatching { trailerService.getLocalTrailers(movie) }.onSuccess { local -> _state.update { it.copy(trailers = local) } } }
                     }
                 }.onFailure { e ->
@@ -95,6 +104,22 @@ class PlateaMovieViewModel
                     _state.update { it.copy(loading = false, error = if (it.movie == null) e.localizedMessage ?: e.javaClass.simpleName else null) }
                 }
             }
+        }
+
+        private suspend fun loadSaga(collectionId: UUID) {
+            runCatching {
+                api.libraryApi
+                    .getItems(
+                        GetItemsRequest(
+                            parentId = collectionId,
+                            sortBy = listOf(ItemSortBy.PREMIERE_DATE),
+                            sortOrder = listOf(SortOrder.ASCENDING),
+                            enableUserData = true,
+                        ),
+                    ).content.items
+                    .map { BaseItem(it) }
+            }.onSuccess { items -> _state.update { it.copy(saga = items.distinctBy { i -> i.id }) } }
+                .onFailure { Timber.w(it, "Titles of collection %s", collectionId) }
         }
 
         fun setWatched(played: Boolean) =

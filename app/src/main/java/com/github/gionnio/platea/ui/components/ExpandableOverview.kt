@@ -2,6 +2,7 @@ package com.github.gionnio.platea.ui.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +63,8 @@ fun ExpandableOverview(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         modifier =
             Modifier
+                // Its inner margin stays outside the column, so the text lines up with the rest
+                .offset(x = (-6).dp)
                 .width(width + 12.dp)
                 .onFocusChanged { if (!it.hasFocus) expanded = false }
                 .animateContentSize(tween(200)),

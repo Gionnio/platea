@@ -68,7 +68,6 @@ import com.github.gionnio.platea.preferences.skipBackOnResume
 import com.github.gionnio.platea.ui.AppColors
 import com.github.gionnio.platea.ui.LocalImageUrlService
 import com.github.gionnio.platea.ui.nav.Destination
-import com.github.gionnio.platea.ui.playback.overlay.rememberSeekBarState
 import com.github.gionnio.platea.ui.preferences.subtitle.SubtitleSettings.applyTo
 import com.github.gionnio.platea.ui.preferences.subtitle.SubtitleSettings.calculateEdgeSize
 import com.github.gionnio.platea.ui.tryRequestFocus
@@ -175,7 +174,6 @@ fun PlaybackPageContent(
         Modifier.resizeWithContentScale(contentScale, presentationState.videoSizeDp)
     val focusRequester = remember { FocusRequester() }
     val playPauseState = rememberPlayPauseButtonState(player)
-    val seekBarState = rememberSeekBarState(player, scope)
 
     LaunchedEffect(Unit) {
         focusRequester.tryRequestFocus()
@@ -331,7 +329,7 @@ fun PlaybackPageContent(
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                 seekForward = preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
                 skipBackOnResume = preferences.appPreferences.playbackPreferences.skipBackOnResume,
-                onSeek = seekBarState::onValueChange,
+                onSeek = player::seekTo,
                 onNext = viewModel::playNextUp,
                 onPrevious = viewModel::playPreviousOrFetch,
                 onChangeAudio = viewModel::changeAudioStream,

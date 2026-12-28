@@ -14,10 +14,10 @@
     <string name="platea_row_recent_series">Recently added · TV shows</string>
     <string name="platea_row_top_rated">Top rated you have not seen</string>
     <string name="platea_row_sagas">Collections</string>
-    <string name="platea_featured_next_episode">NEXT EPISODE</string>
-    <string name="platea_featured_new_series">NEW SERIES · %1$d EPISODES</string>
-    <string name="platea_featured_new_movie">NEW MOVIE</string>
-    <string name="platea_featured_top">TOP RATED</string>
+    <string name="platea_featured_next_episode">Next episode</string>
+    <string name="platea_featured_new_series">New series · %1$d episodes</string>
+    <string name="platea_featured_new_movie">New</string>
+    <string name="platea_featured_top">Among the top rated</string>
     <string name="platea_play_episode">Play %1$s</string>
     <string name="platea_series">Series</string>
     <string name="platea_start">Start</string>
@@ -276,4 +276,24 @@
     <string name="platea_subtitles_to_server">These subtitles cannot be played directly: the server is repackaging the file</string>
     <string name="platea_audio_unavailable">This audio track cannot be played directly on this device</string>
     <string name="platea_subtitles_unavailable">These subtitles cannot be played directly on this device</string>
+    <string name="platea_row_featured">Featured</string>
+    <string name="platea_next_episode">Next episode</string>
+    <string name="platea_to_watch">%1$d to watch</string>
+    <string name="platea_ok_open">OK Open</string>
+    <string name="platea_ok_play">OK Play</string>
+    <string name="platea_ok_resume">OK Resume</string>
+    <string name="platea_genre_title">Genre</string>
+    <string name="platea_position">%1$d of %2$d</string>
+    <string name="platea_next_code">Next: %1$s</string>
+    <string name="platea_seasons_title">Season</string>
+    <string name="platea_all_seen">all watched</string>
+    <string name="platea_seen_count">%1$d watched</string>
+    <string name="platea_seek_hint">OK to go here · Back to cancel</string>
+    <string name="platea_audio_short">Audio</string>
+    <string name="platea_subtitles_short">Subtitles</string>
+    <string name="platea_tech_sheet_title">Technical sheet</string>
+    <plurals name="platea_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

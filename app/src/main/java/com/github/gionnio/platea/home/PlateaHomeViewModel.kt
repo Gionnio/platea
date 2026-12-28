@@ -3,6 +3,10 @@
 package com.github.gionnio.platea.home
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -71,6 +75,10 @@ data class FeaturedUi(
     val secondary: Destination,
     /** Theme song played while this title is featured (series only). */
     val theme: ThemeRef?,
+    val posterUrl: String? = null,
+    val minutes: Int? = null,
+    val rating: String? = null,
+    val isEpisode: Boolean = false,
 )
 
 enum class RowStyle { LANDSCAPE, POSTER }
@@ -86,20 +94,75 @@ data class CardUi(
     val badge: String?,
     val rating: String?,
     val destination: Destination,
-    /** Long press menu (continue watching): resume label, start over, details page. */
+    /** Long press menu: play or resume, start over, details page. */
     val actions: CardActions? = null,
+    // The opened card: wide picture, logo and details
+    val wideUrl: String? = null,
+    val logoUrl: String? = null,
+    val kicker: String? = null,
+    val headline: String? = null,
+    val meta: String? = null,
+    val overview: String? = null,
+    /** Minutes left to watch: the card shows when it would end. */
+    val minutes: Int? = null,
+    val ok: CardOk = CardOk.OPEN,
+    /** Theme song played while the card is selected in the featured row (series only). */
+    val theme: ThemeRef? = null,
 )
+
+/** What OK does on a card. */
+enum class CardOk { OPEN, PLAY, RESUME }
 
 @Serializable
 data class CardActions(
     /** "Riprendi · 52 min rimasti", null when not started (next episode). */
     val resumeLabel: String?,
-    val startOver: Destination,
+    /** What the first button plays, when it is not what OK does on the card. */
+    val resume: Destination? = null,
+    val startOver: Destination?,
     val detailsLabel: String,
     val details: Destination,
     /** Episodes: the series page opened on this episode. */
     val episode: Destination? = null,
 )
+
+/** Position of the cursor on the home: a row and, for every row, the selected title. */
+class HomeCursor {
+    var row by mutableIntStateOf(0)
+    private val selected = mutableStateMapOf<String, UUID>()
+
+    /** A title that left its row (watched to the end) sends the cursor back to the first one. */
+    fun column(row: RowUi): Int = selected[row.key]?.let { id -> row.cards.indexOfFirst { it.id == id } }?.coerceAtLeast(0) ?: 0
+
+    // Steps start from the cursor itself, not from what is drawn: a key held down never loses one
+
+    /** @return false when there is no row that way */
+    fun moveRow(
+        rows: List<RowUi>,
+        step: Int,
+    ): Boolean {
+        val next = row.coerceIn(0, rows.lastIndex) + step
+        if (next !in rows.indices) return false
+        row = next
+        return true
+    }
+
+    fun moveColumn(
+        rows: List<RowUi>,
+        step: Int,
+    ) {
+        val current = rows.getOrNull(row.coerceIn(0, rows.lastIndex)) ?: return
+        val next = column(current) + step
+        if (next in current.cards.indices) select(current, next)
+    }
+
+    fun select(
+        row: RowUi,
+        column: Int,
+    ) {
+        selected[row.key] = row.cards[column].id
+    }
+}
 
 @Serializable
 data class RowUi(
@@ -116,7 +179,6 @@ data class HomeSnapshot(
     val userId: UUID,
     val savedAtMillis: Long,
     val libraries: List<NavLibrary>,
-    val featured: List<FeaturedUi>,
     val rows: List<RowUi>,
     val userInitial: String,
 )
@@ -127,7 +189,6 @@ data class PlateaHomeState(
     val fromCache: Boolean = false,
     val error: String? = null,
     val libraries: List<NavLibrary> = emptyList(),
-    val featured: List<FeaturedUi> = emptyList(),
     val rows: List<RowUi> = emptyList(),
     val userInitial: String = "",
 )
@@ -179,7 +240,6 @@ class PlateaHomeViewModel
                                 loading = false,
                                 fromCache = true,
                                 libraries = snap.libraries,
-                                featured = snap.featured,
                                 rows = snap.rows,
                                 userInitial = snap.userInitial,
                             )
@@ -232,11 +292,12 @@ class PlateaHomeViewModel
                     val featured = featured(user.id, nextUp.await(), resume.await(), movies, series, top)
                     val rows =
                         listOfNotNull(
+                            row("featured", R.string.platea_row_featured, null, RowStyle.POSTER, featured.map(::featuredCard)),
                             row("continue", R.string.platea_row_continue, null, RowStyle.LANDSCAPE, continueItems.map(::continueCard)),
-                            row("movies", R.string.platea_row_recent_movies, null, RowStyle.POSTER, movies.map(::posterCard)),
+                            row("movies", R.string.platea_row_recent_movies, null, RowStyle.POSTER, movies.map(::movieCard)),
                             row("series", R.string.platea_row_recent_series, null, RowStyle.POSTER, series.map(::seriesCard)),
-                            row("top", R.string.platea_row_top_rated, null, RowStyle.POSTER, top.map(::ratedCard)),
-                            row("sagas", R.string.platea_row_sagas, null, RowStyle.LANDSCAPE, sagas.await().map(::sagaCard)),
+                            row("top", R.string.platea_row_top_rated, null, RowStyle.POSTER, top.map(::movieCard)),
+                            row("sagas", R.string.platea_row_sagas, null, RowStyle.POSTER, sagas.await().map(::sagaCard)),
                         )
                     _state.update {
                         it.copy(
@@ -244,7 +305,6 @@ class PlateaHomeViewModel
                             fromCache = false,
                             error = null,
                             libraries = libraries.await(),
-                            featured = featured,
                             rows = rows,
                             userInitial = user.name?.take(1)?.uppercase().orEmpty(),
                         )
@@ -252,7 +312,7 @@ class PlateaHomeViewModel
                     Timber.i("Platea home loaded in %d ms", System.currentTimeMillis() - started)
                     if (useCache) {
                         val now = _state.value
-                        homeCache.write(HomeSnapshot(user.id, System.currentTimeMillis(), now.libraries, now.featured, now.rows, now.userInitial))
+                        homeCache.write(HomeSnapshot(user.id, System.currentTimeMillis(), now.libraries, now.rows, now.userInitial))
                     }
                 } catch (ex: Exception) {
                     Timber.e(ex, "Platea home")
@@ -267,8 +327,8 @@ class PlateaHomeViewModel
             navigationManager.navigateTo(destination)
         }
 
-        /** Element that opened another screen: focus returns there on back. */
-        val focusMemory = com.github.gionnio.platea.ui.FocusMemory()
+        /** Kept here: coming back from another page the cursor is where it was. */
+        val cursor = HomeCursor()
 
         fun playTheme(theme: ThemeRef?) = themeSongs.play(theme)
 
@@ -285,7 +345,7 @@ class PlateaHomeViewModel
             api.libraryApi
                 .getLatestMedia(
                     GetLatestMediaRequest(
-                        fields = SlimItemFields + listOf(ItemFields.DATE_CREATED, ItemFields.MEDIA_STREAMS, ItemFields.CHILD_COUNT),
+                        fields = SlimItemFields + listOf(ItemFields.DATE_CREATED, ItemFields.MEDIA_STREAMS, ItemFields.CHILD_COUNT, ItemFields.GENRES),
                         includeItemTypes = listOf(kind),
                         groupItems = group,
                         limit = 16,
@@ -425,6 +485,9 @@ class PlateaHomeViewModel
                             secondaryLabel = context.getString(R.string.platea_series),
                             secondary = Destination.MediaItem(showId ?: full.id, BaseItemKind.SERIES),
                             theme = theme,
+                            posterUrl = poster(showId ?: full.id),
+                            minutes = minutesOf(full.runTimeTicks),
+                            isEpisode = true,
                         )
                     }
 
@@ -444,6 +507,8 @@ class PlateaHomeViewModel
                             secondaryLabel = context.getString(R.string.platea_details),
                             secondary = Destination.MediaItem(full.id, BaseItemKind.SERIES),
                             theme = theme,
+                            posterUrl = poster(full.id),
+                            rating = stars(full.communityRating),
                         )
                     }
 
@@ -463,6 +528,9 @@ class PlateaHomeViewModel
                             secondaryLabel = context.getString(R.string.platea_details),
                             secondary = Destination.MediaItem(full.id, BaseItemKind.MOVIE),
                             theme = null,
+                            posterUrl = poster(full.id),
+                            minutes = minutesOf(full.runTimeTicks),
+                            rating = stars(full.communityRating),
                         )
                     }
                 }
@@ -483,6 +551,7 @@ class PlateaHomeViewModel
             val left = (runtime - position).coerceAtLeast(0)
             val se = if (episode) "S${item.data.parentIndexNumber}:E${item.data.indexNumber}" else null
             val isNext = episode && position == 0L
+            val showId = item.data.seriesId ?: item.id
             val sub =
                 when {
                     isNext -> listOfNotNull(se, minutes(runtime)).joinToString(" · ")
@@ -494,6 +563,13 @@ class PlateaHomeViewModel
                 subtitle = sub,
                 imageUrl = image,
                 progress = if (runtime > 0 && position > 0) position.toFloat() / runtime else null,
+                wideUrl = image,
+                logoUrl = logo(showId),
+                kicker = if (isNext) context.getString(R.string.platea_next_episode) else null,
+                headline = if (episode) listOfNotNull(se, item.name).joinToString(" · ") else null,
+                meta = if (isNext) minutes(runtime) else context.getString(R.string.platea_time_left, duration(left)),
+                minutes = minutesOf(left),
+                ok = if (position > 0) CardOk.RESUME else CardOk.PLAY,
                 tag = if (isNext) context.getString(R.string.platea_tag_next) else null,
                 badge = null,
                 rating = null,
@@ -517,39 +593,102 @@ class PlateaHomeViewModel
             )
         }
 
-        private fun posterCard(item: BaseItem) =
+        private fun featuredCard(f: FeaturedUi) =
             CardUi(
-                id = item.id,
-                title = item.name.orEmpty(),
+                id = f.id,
+                title = f.title,
                 subtitle = null,
-                imageUrl = imageUrlService.getItemImageUrl(item, ImageType.PRIMARY, fillHeight = 495),
+                imageUrl = f.posterUrl,
                 progress = null,
                 tag = null,
                 badge = null,
                 rating = null,
-                destination = Destination.MediaItem(item.id, item.type),
+                destination = if (f.isEpisode) f.primary ?: f.secondary else f.secondary,
+                actions = CardActions(resumeLabel = null, startOver = f.primary, detailsLabel = f.secondaryLabel, details = f.secondary),
+                wideUrl = f.backdropUrl,
+                logoUrl = f.logoUrl,
+                kicker = f.kicker,
+                headline = f.highlight,
+                meta = (f.meta + listOfNotNull(f.rating)).joinToString(" · "),
+                overview = f.overview,
+                minutes = f.minutes,
+                ok = if (f.isEpisode) CardOk.PLAY else CardOk.OPEN,
+                theme = f.theme,
             )
 
-        private fun seriesCard(item: BaseItem) =
-            posterCard(item).copy(
-                badge = item.data.childCount?.takeIf { it > 0 }?.let { context.resources.getQuantityString(R.plurals.platea_new_episodes, it, it) },
-            )
+        /** Movies and series share the card; only movies have a play action and an end time. */
+        private fun titleCard(
+            item: BaseItem,
+            showId: UUID,
+            kind: BaseItemKind,
+            meta: List<String?>,
+        ) = CardUi(
+            id = item.id,
+            title = item.title.orEmpty(),
+            subtitle = null,
+            imageUrl = poster(showId),
+            progress = null,
+            tag = null,
+            badge = null,
+            rating = null,
+            destination = Destination.MediaItem(showId, kind),
+            wideUrl = backdrop(showId),
+            logoUrl = logo(showId),
+            meta = meta.filterNotNull().joinToString(" · "),
+            overview = item.data.overview,
+        )
 
-        private fun ratedCard(item: BaseItem) =
-            posterCard(item).copy(rating = item.data.communityRating?.let { String.format(java.util.Locale.ITALY, "%.1f", it) })
-
-        private fun sagaCard(item: BaseItem) =
-            CardUi(
-                id = item.id,
-                title = item.name.orEmpty().removeSuffix(" - Collezione").removeSuffix(" - Collection"),
-                subtitle = item.data.childCount?.let { context.resources.getQuantityString(R.plurals.platea_movies, it, it) },
-                imageUrl = imageUrlService.getItemImageUrl(item, if (item.data.imageTags?.containsKey(ImageType.THUMB) == true) ImageType.THUMB else ImageType.BACKDROP, fillWidth = 640),
-                progress = null,
-                tag = null,
-                badge = null,
-                rating = null,
-                destination = Destination.MediaItem(item.id, item.type),
+        private fun movieCard(item: BaseItem): CardUi {
+            val runtime = item.data.runTimeTicks ?: 0
+            val position = item.data.userData?.playbackPositionTicks ?: 0
+            val left = (runtime - position).coerceAtLeast(0)
+            return titleCard(
+                item,
+                item.id,
+                item.type,
+                listOf(
+                    item.data.productionYear?.toString(),
+                    if (position > 0) context.getString(R.string.platea_time_left, duration(left)) else minutes(runtime),
+                    stars(item.data.communityRating),
+                ),
+            ).copy(
+                minutes = minutesOf(left),
+                progress = if (runtime > 0 && position > 0) position.toFloat() / runtime else null,
+                actions =
+                    CardActions(
+                        resumeLabel = if (position > 0) context.getString(R.string.platea_resume_left, duration(left)) else null,
+                        resume = Destination.Playback(item.id, item.resumeMs),
+                        startOver = Destination.Playback(item.id, 0),
+                        detailsLabel = context.getString(R.string.platea_go_to_details),
+                        details = Destination.MediaItem(item.id, item.type),
+                    ),
             )
+        }
+
+        /** Latest episodes come grouped by series, or as the episode itself when it is only one. */
+        private fun seriesCard(item: BaseItem): CardUi {
+            val single = item.type == BaseItemKind.EPISODE
+            val count = if (single) 1 else item.data.childCount ?: 0
+            return titleCard(
+                item,
+                item.data.seriesId ?: item.id,
+                BaseItemKind.SERIES,
+                listOf(
+                    if (single) "S${item.data.parentIndexNumber}:E${item.data.indexNumber}" else item.data.productionYear?.toString(),
+                    if (single) null else item.data.genres?.firstOrNull(),
+                    if (single) null else stars(item.data.communityRating),
+                    item.data.userData?.unplayedItemCount?.takeIf { it > 0 }?.let { context.getString(R.string.platea_to_watch, it) },
+                ),
+            ).copy(kicker = count.takeIf { it > 0 }?.let { context.resources.getQuantityString(R.plurals.platea_new_episodes, it, it) })
+        }
+
+        private fun sagaCard(item: BaseItem): CardUi =
+            titleCard(
+                item,
+                item.id,
+                item.type,
+                listOf(item.data.childCount?.let { context.resources.getQuantityString(R.plurals.platea_movies, it, it) }),
+            ).copy(title = item.name.orEmpty().removeSuffix(" - Collezione").removeSuffix(" - Collection"))
 
         private fun row(
             key: String,
@@ -557,13 +696,19 @@ class PlateaHomeViewModel
             note: String?,
             style: RowStyle,
             cards: List<CardUi>,
-        ) = cards.takeIf { it.isNotEmpty() }?.let { RowUi(key, context.getString(title), note, style, it) }
+        ) = cards.takeIf { it.isNotEmpty() }?.let { RowUi(key, context.getString(title), note, style, it.distinctBy(CardUi::id)) }
 
         // --- Formatting ---
 
         private fun logo(id: UUID?) = id?.let { imageUrlService.getLogoUrl(it) }
 
-        private fun backdrop(id: UUID) = imageUrlService.getItemImageUrl(itemId = id, imageType = ImageType.BACKDROP, maxWidth = 1920)
+        private fun backdrop(id: UUID) = imageUrlService.getItemImageUrl(itemId = id, imageType = ImageType.BACKDROP, maxWidth = 1280)
+
+        private fun poster(id: UUID) = imageUrlService.getItemImageUrl(itemId = id, imageType = ImageType.PRIMARY, maxWidth = 360)
+
+        private fun minutesOf(ticks: Long?) = ticks?.takeIf { it > 0 }?.let { (it / 600_000_000L).toInt() }
+
+        private fun stars(rating: Float?) = rating?.let { "★ " + String.format(java.util.Locale.ITALY, "%.1f", it) }
 
         private fun minutes(ticks: Long?) = ticks?.takeIf { it > 0 }?.let { duration(it) }
 

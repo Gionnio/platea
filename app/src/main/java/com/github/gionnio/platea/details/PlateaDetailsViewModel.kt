@@ -54,12 +54,17 @@ class PlateaDetailsViewModel
                 }
         }
 
-        fun backdrop(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 1920)
+        fun backdrop(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 1280)
 
         /** Card picture of a collection: its backdrop, or its poster when it has none. */
         fun collectionImage(item: BaseItem) =
             imageUrlService.getOwnImageUrl(item, ImageType.BACKDROP, maxWidth = 480)
                 ?: imageUrlService.getOwnImageUrl(item, ImageType.PRIMARY, maxWidth = 480)
+
+        fun poster(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.PRIMARY, maxWidth = 240)
+
+        fun minutesLeft(item: BaseItem): Int? =
+            item.data.runTimeTicks?.takeIf { it > 0 }?.let { ((it - (item.data.userData?.playbackPositionTicks ?: 0)).coerceAtLeast(0) / 600_000_000L).toInt() }
 
         fun logo(item: BaseItem) = imageUrlService.getOwnImageUrl(item, ImageType.LOGO)
 

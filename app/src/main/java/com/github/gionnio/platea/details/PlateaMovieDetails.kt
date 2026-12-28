@@ -18,19 +18,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -59,15 +57,20 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.gionnio.platea.R
 import com.github.gionnio.platea.data.ChosenStreams
+import com.github.gionnio.platea.data.model.BaseItem
 import com.github.gionnio.platea.data.model.Person
-import com.github.gionnio.platea.services.TrailerService
-import com.github.gionnio.platea.ui.nav.Destination
 import com.github.gionnio.platea.home.HeroButton
-import com.github.gionnio.platea.home.MetaLine
+import com.github.gionnio.platea.services.TrailerService
 import com.github.gionnio.platea.ui.PlateaError
 import com.github.gionnio.platea.ui.PlateaLoading
+import com.github.gionnio.platea.ui.components.Ambient
 import com.github.gionnio.platea.ui.components.ExpandableOverview
+import com.github.gionnio.platea.ui.components.LogoOrTitle
 import com.github.gionnio.platea.ui.components.WatchedToggle
+import com.github.gionnio.platea.ui.components.currentMinute
+import com.github.gionnio.platea.ui.components.endTime
+import com.github.gionnio.platea.ui.components.withMarks
+import com.github.gionnio.platea.ui.nav.Destination
 import com.github.gionnio.platea.ui.restoreFocus
 import com.github.gionnio.platea.ui.theme.PlateaColors
 import com.github.gionnio.platea.ui.theme.PlateaDimens
@@ -117,75 +120,33 @@ fun PlateaMovieDetails(
         val playFocus = remember { FocusRequester() }
         LaunchedEffect(movie.id) {
             if (!details.focusMemory.restoring || details.focusMemory.key == "play") {
-                runCatching { playFocus.requestFocus() }
+                playFocus.requestWhenReady()
                 details.focusMemory.key = null
             }
         }
         val memory = details.focusMemory
 
-        // Backdrop, full screen
-        AsyncImage(
-            model = details.backdrop(movie),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to PlateaColors.Ground,
-                    0.3f to PlateaColors.Ground.copy(alpha = 0.92f),
-                    0.62f to PlateaColors.Ground.copy(alpha = 0.35f),
-                    1f to PlateaColors.Ground.copy(alpha = 0.1f),
-                ),
-            ),
-        )
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(210.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, 0.85f to PlateaColors.Ground)),
-        )
+        val picture = details.backdrop(movie)
+        Ambient(picture)
+        FadedBackdrop(picture, Modifier.align(Alignment.TopEnd))
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(9.dp),
-            modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, top = 48.dp).width(450.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, top = 30.dp).width(450.dp),
         ) {
-            var logoFailed by remember(movie.id) { mutableStateOf(false) }
-            Box(Modifier.height(65.dp), contentAlignment = Alignment.CenterStart) {
-                if (!logoFailed) {
-                    AsyncImage(
-                        model = details.logo(movie),
-                        contentDescription = movie.name,
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.CenterStart,
-                        onError = { logoFailed = true },
-                        modifier = Modifier.widthIn(max = 320.dp).fillMaxHeight(),
-                    )
-                } else {
-                    Text(movie.name.orEmpty(), style = PlateaType.HeroTitle, color = PlateaColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MetaLine(null, details.meta(movie))
-                movie.data.communityRating?.let {
-                    Text("  •  ", style = PlateaType.Meta, color = PlateaColors.Separator)
-                    Icon(Icons.Filled.Star, contentDescription = null, tint = PlateaColors.Gold, modifier = Modifier.size(10.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text(String.format(Locale.ITALY, "%.1f", it), style = PlateaType.Meta, color = PlateaColors.TextSecondary)
-                }
-            }
-            movie.data.overview?.let {
-                ExpandableOverview(it, 420.dp, style = PlateaType.Body.copy(fontSize = PlateaType.Body.fontSize * 1.04f))
-            }
+            LogoOrTitle(details.logo(movie), movie.name.orEmpty(), maxWidth = 280.dp, height = 60.dp, fontSize = 28.sp)
+            val rating = movie.data.communityRating?.let { "★ " + String.format(Locale.ITALY, "%.1f", it) }
+            val ends = details.minutesLeft(movie)?.let { stringResource(R.string.ends_at, endTime(currentMinute(), it)) }
+            Text(withMarks((details.meta(movie) + listOfNotNull(rating, ends)).joinToString(" · ")), style = PlateaType.Meta, color = PlateaColors.TextCard, maxLines = 1, softWrap = false)
+            prediction?.let { PredictionPill(it, details.predictionText(it)) }
+            movie.data.overview?.let { ExpandableOverview(it, 420.dp, maxLines = 3) }
+        }
 
-            // Actions
-            // The buttons may be wider than the text column: let the row extend to the right instead of squeezing them
+        // Actions, at a fixed height: the cards below never move with the length of the plot
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 3.dp).wrapContentWidth(align = Alignment.Start, unbounded = true),
+                modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, top = 236.dp),
             ) {
                 val resumeMs = movie.resumeMs
                 if (resumeMs > 0) {
@@ -217,52 +178,60 @@ fun PlateaMovieDetails(
                     showTracks = true
                 }
                 WatchedToggle(movie.played, stringResource(R.string.platea_watched)) { viewModel.setWatched(it) }
-            }
-
-            TechSheet(chosen, prediction, details, Modifier.padding(top = 6.dp))
-        }
-
-        // Collections the movie belongs to, then the cast, on the same bottom row
-        val collections = state.collections.take(3)
-        if (collections.isNotEmpty() || state.people.isNotEmpty()) {
-            Row(Modifier.align(Alignment.BottomStart).padding(bottom = 22.dp)) {
-                val sectionTitle = PlateaType.RowTitle.copy(fontSize = PlateaType.RowTitle.fontSize * 0.93f)
-                if (collections.isNotEmpty()) {
-                    Column(Modifier.padding(start = PlateaDimens.SafeHorizontal, end = 30.dp)) {
-                        Text(stringResource(R.string.platea_part_of), style = sectionTitle, color = PlateaColors.Text, modifier = Modifier.padding(bottom = 9.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            collections.forEach { c ->
-                                CollectionCard(c, details.collectionImage(c), Modifier.restoreFocus(memory, "collection:${c.id}")) {
-                                    memory.remember("collection:${c.id}")
-                                    viewModel.navigateTo(Destination.MediaItem(c.id, BaseItemKind.BOX_SET))
-                                }
-                            }
-                        }
+                state.collections.take(2).forEach { c ->
+                    HeroButton(stringResource(R.string.platea_collection_named, c.collectionTitle()), primary = false, modifier = Modifier.restoreFocus(memory, "collection:${c.id}")) {
+                        memory.remember("collection:${c.id}")
+                        viewModel.navigateTo(Destination.MediaItem(c.id, BaseItemKind.BOX_SET))
                     }
                 }
-                if (state.people.isNotEmpty()) {
-                    val start = if (collections.isEmpty()) PlateaDimens.SafeHorizontal else 0.dp
-                    Column {
-                        Text(
-                            stringResource(R.string.platea_cast),
-                            style = sectionTitle,
-                            color = PlateaColors.Text,
-                            modifier = Modifier.padding(start = start, bottom = 9.dp),
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(start = start, end = PlateaDimens.SafeHorizontal),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            items(state.people.distinctBy { it.id }.take(20), key = { it.id }) { person ->
-                                PersonCard(person, Modifier.restoreFocus(memory, "person:${person.id}")) {
-                                    memory.remember("person:${person.id}")
-                                    viewModel.navigateTo(Destination.MediaItem(person.id, BaseItemKind.PERSON))
+            }
+
+        // Saga, cast and technical sheet side by side
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, end = PlateaDimens.SafeHorizontal, top = 320.dp).fillMaxWidth().height(193.dp),
+        ) {
+            if (state.saga.size > 1) {
+                val index = state.saga.indexOfFirst { it.id == movie.id }
+                Cell(
+                    state.collections.firstOrNull()?.collectionTitle().orEmpty(),
+                    if (index >= 0) stringResource(R.string.platea_position, index + 1, state.saga.size) else null,
+                    Modifier.width(292.dp),
+                ) {
+                    LazyRow(
+                        state = rememberLazyListState((index - 1).coerceIn(0, (state.saga.size - 3).coerceAtLeast(0))),
+                        contentPadding = PaddingValues(horizontal = 15.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    ) {
+                        items(state.saga, key = { it.id }) { title ->
+                            SagaPoster(title, details.poster(title), current = title.id == movie.id, Modifier.restoreFocus(memory, "saga:${title.id}")) {
+                                if (title.id != movie.id) {
+                                    memory.remember("saga:${title.id}")
+                                    viewModel.navigateTo(Destination.MediaItem(title.id, title.type))
                                 }
                             }
                         }
                     }
                 }
             }
+            if (state.people.isNotEmpty()) {
+                Cell(stringResource(R.string.platea_cast), null, Modifier.weight(1f)) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        items(state.people.distinctBy { it.id }.take(20), key = { it.id }) { person ->
+                            PersonCard(person, Modifier.restoreFocus(memory, "person:${person.id}")) {
+                                memory.remember("person:${person.id}")
+                                viewModel.navigateTo(Destination.MediaItem(person.id, BaseItemKind.PERSON))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (chosen != null) TechSheet(chosen, details, Modifier.width(262.dp))
         }
     }
 
@@ -277,44 +246,76 @@ fun PlateaMovieDetails(
     }
 }
 
-/** What the file really is, and how Platea will play it (server decision with Platea's profile). */
+/** Rounded panel of the details page: title, optional note on the right, content. */
+@Composable
+private fun Cell(
+    title: String,
+    note: String?,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.07f)).padding(vertical = 13.dp)) {
+        Row(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 9.dp)) {
+            Text(title, style = PlateaType.CardTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = PlateaColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            note?.let { Text(it, style = PlateaType.CardSub, color = PlateaColors.TextSecondary) }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun SagaPoster(
+    title: BaseItem,
+    imageUrl: String?,
+    current: Boolean,
+    focusModifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            onClick = onClick,
+            shape = ClickableSurfaceDefaults.shape(shape),
+            colors = ClickableSurfaceDefaults.colors(containerColor = PlateaColors.Placeholder, focusedContainerColor = PlateaColors.Placeholder),
+            border =
+                ClickableSurfaceDefaults.border(
+                    border = if (current) Border(BorderStroke(PlateaDimens.FocusBorder, PlateaColors.Gold), shape = shape) else Border.None,
+                    focusedBorder = Border(BorderStroke(PlateaDimens.FocusBorder, PlateaColors.Text), shape = shape),
+                ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            modifier = focusModifier.size(80.dp, 118.dp),
+        ) {
+            AsyncImage(model = imageUrl, contentDescription = title.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Text(
+            withMarks(listOfNotNull(title.data.productionYear?.toString(), if (title.played) "✓" else null).joinToString(" ")),
+            style = PlateaType.CardSub,
+            color = if (current) PlateaColors.Gold else PlateaColors.TextSecondary,
+            modifier = Modifier.padding(top = 5.dp),
+        )
+    }
+}
+
+/** What the file really is, from the streams Platea will play. */
 @Composable
 private fun TechSheet(
-    chosen: ChosenStreams?,
-    prediction: PlaybackPrediction?,
+    chosen: ChosenStreams,
     details: PlateaDetailsViewModel,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
-    if (chosen == null) return
-    Column(
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-        modifier =
-            modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(PlateaColors.Surface.copy(alpha = 0.82f))
-                .border(BorderStroke(0.5.dp, PlateaColors.Avatar), RoundedCornerShape(8.dp))
-                .padding(horizontal = 15.dp, vertical = 13.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
-            Text(stringResource(R.string.platea_tech_sheet), style = PlateaType.Kicker, color = PlateaColors.TextMeta)
-            Spacer(Modifier.weight(1f))
-            prediction?.let { PredictionPill(it, details.predictionText(it)) }
-        }
-        // Two columns, as in the concept
-        details.techCells(chosen).chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                pair.forEach { cell ->
-                    Row(Modifier.weight(1f)) {
-                        Text(cell.label, style = PlateaType.Meta.copy(fontSize = 10.5.sp), color = PlateaColors.TextTertiary, modifier = Modifier.width(60.dp))
-                        Text(
-                            cell.value,
-                            style = PlateaType.Meta.copy(fontSize = 10.5.sp),
-                            color = if (cell.muted) PlateaColors.TextTertiary else PlateaColors.Text,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    Cell(stringResource(R.string.platea_tech_sheet_title), null, modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 15.dp)) {
+            details.techCells(chosen).forEach { cell ->
+                Row {
+                    Text(cell.label, style = PlateaType.Meta.copy(fontSize = 10.sp), color = PlateaColors.TextMeta, modifier = Modifier.width(62.dp))
+                    Text(
+                        cell.value,
+                        style = PlateaType.Meta.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End),
+                        color = PlateaColors.Text,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -349,7 +350,7 @@ internal fun PredictionPill(
 }
 
 @Composable
-private fun PersonCard(
+internal fun PersonCard(
     person: Person,
     focusModifier: Modifier,
     onClick: () -> Unit,
