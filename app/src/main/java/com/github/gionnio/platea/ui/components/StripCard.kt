@@ -160,7 +160,7 @@ private fun BoxScope.WideText(
             .align(Alignment.BottomStart)
             .wrapContentWidth(Alignment.Start, unbounded = true)
             .padding(start = 18.dp, bottom = if (content.progress != null) 22.dp else 15.dp)
-            .width(300.dp),
+            .width(328.dp),
     ) {
         content.kicker?.let { Text(it, style = PlateaType.CardSub.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = PlateaColors.Gold, modifier = Modifier.padding(bottom = 7.dp)) }
         if (content.caption == null) {
