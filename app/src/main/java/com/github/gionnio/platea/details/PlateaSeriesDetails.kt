@@ -225,7 +225,7 @@ fun PlateaSeriesDetails(
                     Text(stringResource(R.string.platea_cast), style = PlateaType.RowTitle, color = PlateaColors.Text, modifier = Modifier.padding(start = PlateaDimens.SafeHorizontal, bottom = 14.dp))
                     LazyRow(
                         contentPadding = PaddingValues(start = PlateaDimens.SafeHorizontal, end = PlateaDimens.SafeHorizontal, top = 4.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.focusProperties { up = episodesFocus }.focusRequester(castFocus).focusGroup(),
                     ) {
                         items(state.people.distinctBy { it.id }.take(20), key = { it.id }) { person ->

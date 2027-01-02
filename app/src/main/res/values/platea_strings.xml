@@ -280,6 +280,8 @@
     <string name="platea_subtitles_to_server">These subtitles cannot be played directly: the server is repackaging the file</string>
     <string name="platea_audio_unavailable">This audio track cannot be played directly on this device</string>
     <string name="platea_subtitles_unavailable">These subtitles cannot be played directly on this device</string>
+    <string name="platea_file_changed">The file was replaced on the server: the chosen track is no longer there</string>
+    <string name="platea_subtitle_lost">The server cannot give these subtitles: playing without them</string>
     <string name="platea_row_featured">Featured</string>
     <string name="platea_next_episode">Next episode</string>
     <string name="platea_to_watch">%1$d to watch</string>

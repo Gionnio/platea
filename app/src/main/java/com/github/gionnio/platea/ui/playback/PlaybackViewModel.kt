@@ -19,6 +19,7 @@ import com.github.gionnio.platea.data.ItemPlaybackDao
 import com.github.gionnio.platea.data.ItemPlaybackRepository
 import com.github.gionnio.platea.data.ServerRepository
 import com.github.gionnio.platea.data.model.BaseItem
+import com.github.gionnio.platea.data.model.TrackIndex
 import com.github.gionnio.platea.data.model.Chapter
 import com.github.gionnio.platea.data.model.Playlist
 import com.github.gionnio.platea.data.model.PlaylistItem
@@ -185,6 +186,7 @@ class PlaybackViewModel
         @Volatile
         private var reportingState: PlaybackItemState? = null
         private var trackChangeListener: TracksChangedListener? = null
+        private val subtitleWatch = SideSubtitleWatch({ player }, ::dropSideSubtitle)
         private val jobs = mutableListOf<Job>()
 
         private val isPlaylist = destination is Destination.PlaybackList
@@ -238,6 +240,7 @@ class PlaybackViewModel
             if (this@PlaybackViewModel::player.isInitialized) {
                 player.removeListener(this@PlaybackViewModel)
                 (player as? ExoPlayer)?.removeAnalyticsListener(diagnostics)
+                (player as? ExoPlayer)?.removeAnalyticsListener(subtitleWatch)
 
                 this@PlaybackViewModel.activityListener?.let {
                     it.release()
@@ -295,6 +298,7 @@ class PlaybackViewModel
         private fun configurePlayer() {
             player.addListener(this)
             (player as? ExoPlayer)?.addAnalyticsListener(diagnostics)
+            (player as? ExoPlayer)?.addAnalyticsListener(subtitleWatch)
             jobs.add(remoteCommands.listen(viewModelScope))
             jobs.add(listenForTranscodeReason())
             val sessionPlayer =
@@ -785,7 +789,7 @@ class PlaybackViewModel
                     mediaItem,
                     positionMs,
                 )
-                val onFailure: (TrackSelectionResult) -> Unit = { result ->
+                val onFailure: (TrackSelectionResult) -> Unit = onFailure@{ result ->
                     // Platea: leaving direct play is never silent. It is written in the journal, told
                     // to the user, and only done if "server conversion as fallback" is on.
                     val what =
@@ -793,6 +797,16 @@ class PlaybackViewModel
                             "audio $audioIndex ${result.audio}".takeIf { !result.audioSelected },
                             "subtitle $subtitleIndex ${result.subtitle}".takeIf { !result.subtitleSelected },
                         ).joinToString(", ")
+                    // Platea: a track that is no longer in the file (replaced on the server, not read again yet) is
+                    // not there for the server either: the title goes on in direct play without it.
+                    val lostAudio = !result.audioSelected && TrackSelectionUtils.isMissingFromFile(audioIndex, MediaStreamType.AUDIO, source, player.currentTracks)
+                    val lostSubtitle = !result.subtitleSelected && TrackSelectionUtils.isMissingFromFile(subtitleIndex, MediaStreamType.SUBTITLE, source, player.currentTracks)
+                    if ((result.audioSelected || lostAudio) && (result.subtitleSelected || lostSubtitle)) {
+                        playbackJournal.fallback("FileChanged", what)
+                        viewModelScope.launchIO { tell(context.getString(R.string.platea_file_changed), Toast.LENGTH_LONG) }
+                        player.trackSelectionParameters = result.trackSelectionParameters
+                        return@onFailure
+                    }
                     val allowed = !preferences.appPreferences.playbackPreferences.overrides.plateaNoAutoTranscode
                     playbackJournal.fallback(if (allowed) "TrackToServer" else "TrackKeptDirect", what)
                     val audio = !result.audioSelected
@@ -803,7 +817,7 @@ class PlaybackViewModel
                                 item = item,
                                 sourceId = sourceId,
                                 audioIndex = audioIndex,
-                                subtitleIndex = subtitleIndex,
+                                subtitleIndex = if (lostSubtitle) TrackIndex.DISABLED else subtitleIndex,
                                 positionMs = positionMs,
                                 enableDirectPlay = false,
                                 enableDirectStream = true,
@@ -842,6 +856,33 @@ class PlaybackViewModel
                     this@PlaybackViewModel.trackChangeListener = it
                 }
             }
+        }
+
+        /** The server cannot give the subtitle file: the same stream goes on from here without it. */
+        internal fun dropSideSubtitle() {
+            val playback = state.value.currentPlayback ?: return
+            val mediaItem = player.currentMediaItem ?: return
+            playbackJournal.fallback("SubtitleLost", "subtitle ${playback.subtitleIndex} not given by the server")
+            trackChangeListener?.let {
+                it.cancel()
+                player.removeListener(it)
+            }
+            val position = player.currentPosition
+            val without = playback.copy(subtitleIndex = TrackIndex.DISABLED)
+            reportingState = PlaybackItemState(without)
+            _state.update { it.copy(currentPlayback = without) }
+            trackChangeListener =
+                TracksChangedListener(
+                    player = player,
+                    audioIndex = playback.audioIndex.takeIf { it >= 0 && playback.playMethod == PlayMethod.DIRECT_PLAY },
+                    subtitleIndex = TrackIndex.DISABLED,
+                    source = playback.mediaSourceInfo,
+                    onFailure = { result -> player.trackSelectionParameters = result.trackSelectionParameters },
+                )
+            player.setMediaItem(mediaItem.buildUpon().setSubtitleConfigurations(emptyList()).build(), position)
+            trackChangeListener?.let(player::addListener)
+            player.prepare()
+            viewModelScope.launchIO { tell(context.getString(R.string.platea_subtitle_lost), Toast.LENGTH_LONG) }
         }
 
         /**

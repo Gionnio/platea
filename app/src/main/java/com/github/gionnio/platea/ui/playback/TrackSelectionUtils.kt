@@ -117,6 +117,31 @@ object TrackSelectionUtils {
         return TrackSelectionResult(paramsBuilder.build(), audioSelected, subtitleSelected)
     }
 
+    /**
+     * True when the server lists an embedded track that the file does not hold: the file was replaced and the
+     * server still describes the old one. Only for Matroska and formats its extractor always exposes, so a track
+     * the player merely cannot read is never taken for a missing one.
+     */
+    fun isMissingFromFile(
+        serverIndex: Int?,
+        type: MediaStreamType,
+        source: MediaSourceInfo,
+        tracks: Tracks,
+    ): Boolean {
+        if (serverIndex == null || serverIndex < 0) return false
+        if (source.container.orEmpty().split(",").none { it in MATROSKA }) return false
+        val stream = source.mediaStreams?.firstOrNull { it.type == type && it.index == serverIndex } ?: return false
+        if (stream.isExternal || stream.codec?.lowercase() !in MATROSKA_CODECS) return false
+        val playerIndex = getPlayerIndex(serverIndex, source, type) ?: return false
+        val trackType = if (type == MediaStreamType.AUDIO) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+        return tracks.groups.count { it.type == trackType && !it.isExternal } <= playerIndex
+    }
+
+    private val MATROSKA = setOf("mkv", "matroska", "webm")
+
+    private val MATROSKA_CODECS =
+        setOf("aac", "ac3", "eac3", "truehd", "dts", "flac", "opus", "vorbis", "mp3", "subrip", "srt", "ass", "ssa", "webvtt", "pgssub", "dvdsub")
+
     private fun getPlayerIndex(
         serverIndex: Int,
         source: MediaSourceInfo,

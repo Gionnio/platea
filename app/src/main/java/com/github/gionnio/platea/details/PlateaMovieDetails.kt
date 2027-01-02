@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -37,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -226,8 +226,8 @@ fun PlateaMovieDetails(
             if (state.people.isNotEmpty()) {
                 Cell(stringResource(R.string.platea_cast), null, Modifier.weight(1f)) {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(horizontal = 15.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(state.people.distinctBy { it.id }.take(20), key = { it.id }) { person ->
                             PersonCard(person, Modifier.restoreFocus(memory, "person:${person.id}")) {
@@ -262,7 +262,7 @@ private fun Cell(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    Column(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.07f)).padding(vertical = 13.dp)) {
+    Column(modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.07f)).padding(top = 13.dp, bottom = 6.dp)) {
         Row(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 9.dp)) {
             Text(title, style = PlateaType.CardTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = PlateaColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             note?.let { Text(it, style = PlateaType.CardSub, color = PlateaColors.TextSecondary) }
@@ -357,6 +357,7 @@ internal fun PredictionPill(
     }
 }
 
+/** Portrait as tall as the saga posters, so the name sits on the same line as their year. */
 @Composable
 internal fun PersonCard(
     person: Person,
@@ -365,17 +366,18 @@ internal fun PersonCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(88.dp)) {
         Surface(
             onClick = onClick,
             interactionSource = interaction,
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
+            shape = ClickableSurfaceDefaults.shape(shape),
             colors = ClickableSurfaceDefaults.colors(containerColor = PlateaColors.Placeholder, focusedContainerColor = PlateaColors.Placeholder),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(PlateaDimens.FocusBorder, PlateaColors.Text), shape = CircleShape)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-            modifier = focusModifier.size(56.dp),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(PlateaDimens.FocusBorder, PlateaColors.Text), shape = shape)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            modifier = focusModifier.size(88.dp, 118.dp),
         ) {
-            AsyncImage(model = person.imageUrl, contentDescription = person.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(model = person.imageUrl, contentDescription = person.name, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.5f), modifier = Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(5.dp))
         Text(

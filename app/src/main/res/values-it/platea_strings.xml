@@ -274,6 +274,8 @@
     <string name="platea_subtitles_to_server">Questi sottotitoli non si possono riprodurre direttamente: il server sta riconfezionando il file</string>
     <string name="platea_audio_unavailable">Questa traccia audio non si può riprodurre direttamente su questo dispositivo</string>
     <string name="platea_subtitles_unavailable">Questi sottotitoli non si possono riprodurre direttamente su questo dispositivo</string>
+    <string name="platea_file_changed">Il file è stato sostituito sul server: la traccia scelta non c\'è più</string>
+    <string name="platea_subtitle_lost">Il server non riesce a dare questi sottotitoli: il titolo continua senza</string>
     <string name="platea_row_featured">In primo piano</string>
     <string name="platea_next_episode">Prossimo episodio</string>
     <string name="platea_to_watch">%1$d da vedere</string>
